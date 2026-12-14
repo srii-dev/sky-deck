@@ -155,6 +155,8 @@ export class FeedStreamHub {
   private again = false;
   /** A tick is arranged with the driver. */
   private armed = false;
+  /** A stream opened on a tile nobody has loaded yet since the running pass began. */
+  private loadWanted = false;
   private nextId = 1;
   private active = 0;
   private waiting: Array<() => void> = [];
@@ -278,6 +280,7 @@ export class FeedStreamHub {
       else signal.addEventListener("abort", () => this.drop(sub), { once: true });
     }
     // A tile nobody has loaded yet is loaded now rather than at the next tick.
+    if (needsLoad) this.loadWanted = true;
     if (needsLoad || !this.armed) this.arm(0);
     return new Response(stream, {
       headers: {
@@ -326,6 +329,7 @@ export class FeedStreamHub {
     }
     this.ticking = true;
     this.armed = false;
+    this.loadWanted = false;
     const started = this.now();
     try {
       for (const sub of [...this.subs]) {
@@ -358,8 +362,10 @@ export class FeedStreamHub {
       this.again = false;
       return;
     }
-    const wait = this.again ? 0 : Math.max(MIN_NEXT_MS, TICK_MS - (this.now() - started));
+    const wait =
+      this.again || this.loadWanted ? 0 : Math.max(MIN_NEXT_MS, TICK_MS - (this.now() - started));
     this.again = false;
+    this.loadWanted = false;
     this.arm(wait);
   }
 

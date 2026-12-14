@@ -366,6 +366,23 @@ describe("FeedStreamHub", () => {
     expect(hub.open([tile("10.01,10.01,98")])).not.toBeNull();
   });
 
+  it("loads a tile opened during a pass right after the pass instead of a full period later", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const t = setup(async () => {
+      if (calls++ === 0) await gate;
+      return answer([plane("aaa111")]);
+    });
+    const a = collect(t.hub.open([tile("40,-74,100")])!);
+    const pass = t.hub.tick();
+    const b = collect(t.hub.open([tile("45,-74,100")])!);
+    release();
+    await pass;
+    expect(t.scheduled[t.scheduled.length - 1]).toBe(0);
+    await Promise.all([a.cancel(), b.cancel()]);
+  });
+
   it("serves the event stream headers", () => {
     const t = setup(async () => answer([]));
     const res = t.hub.open([tile("40,-74,100")])!;

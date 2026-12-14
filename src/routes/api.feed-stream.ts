@@ -19,15 +19,12 @@ export const Route = createFileRoute("/api/feed-stream")({
     handlers: {
       GET: async ({ request }) => {
         if (feedPushOff()) return new Response(null, { status: 404, headers: quiet });
-        if (
-          !opens.allow(
-            visitorKey((n) => request.headers.get(n)),
-            Date.now(),
-          ).ok
-        ) {
+        const visitor = visitorKey((n) => request.headers.get(n));
+        if (!opens.allow(visitor, Date.now()).ok) {
           return new Response(null, { status: 429, headers: { "Retry-After": "30", ...quiet } });
         }
-        return openFeedStream(request);
+        // The hub also limits open streams per visitor and distinct tiles overall, across instances.
+        return openFeedStream(request, visitor);
       },
     },
   },
