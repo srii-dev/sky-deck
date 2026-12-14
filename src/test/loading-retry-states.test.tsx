@@ -58,9 +58,26 @@ describe("usePanelFocus", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("complementary", { name: "Test details" }),
     );
-    // Escape or the close button removes the panel, which drops focus on the body.
+    // Escape removes the panel, which drops focus on the body.
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     unmount();
     expect(document.activeElement).toBe(input);
+    input.remove();
+    vi.restoreAllMocks();
+  });
+
+  it("does not bring focus (and a phone's keyboard) back when the panel was closed by a tap", () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+      {},
+    ] as unknown as DOMRectList);
+    const input = document.createElement("input");
+    input.id = SEARCH_INPUT_ID;
+    document.body.append(input);
+    input.focus();
+    const { unmount } = render(<Panel />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "inside" }));
+    unmount();
+    expect(document.activeElement).toBe(document.body);
     input.remove();
     vi.restoreAllMocks();
   });
