@@ -20,12 +20,18 @@ const ok = {
 };
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-function fakeDb(subs: unknown[], rules: unknown[]) {
+function fakeDb(initialSubs: { user_id?: unknown; endpoint?: string }[], rules: unknown[]) {
+  let subs = [...initialSubs];
   const calls: { url: URL; method: string }[] = [];
   const f = async (url: string, init: RequestInit = {}) => {
     const u = new URL(url);
     calls.push({ url: u, method: init.method ?? "GET" });
-    if (init.method === "DELETE") return new Response(null, { status: 204 });
+    if (init.method === "DELETE") {
+      // Like the database: a deleted browser is gone for later reads.
+      if (u.pathname.endsWith("/push_subscriptions"))
+        subs = subs.filter((s) => `eq.${String(s.user_id)}` !== u.searchParams.get("user_id"));
+      return new Response(null, { status: 204 });
+    }
     return Response.json(u.pathname.endsWith("/push_subscriptions") ? subs : rules);
   };
   return { f: f as typeof fetch, calls, deletes: () => calls.filter((c) => c.method === "DELETE") };
@@ -50,11 +56,11 @@ describe("cleanupPushData", () => {
     expect(del!.url.searchParams.get("updated_at")).toBe(`lt.${cutoff}`);
   });
 
-  it("removes saved browsers that fail the send-time checks, and counts their owners as having none", async () => {
+  it("removes saved browsers that are built wrongly, and counts their owners as having none", async () => {
     const db = fakeDb(
       [
         { user_id: uid(1), ...ok },
-        { user_id: uid(2), ...ok, endpoint: "https://evil.example/push" },
+        { user_id: uid(2), ...ok, endpoint: "http://fcm.googleapis.com/fcm/send/x" },
       ],
       [{ user_id: uid(2) }],
     );
@@ -64,6 +70,36 @@ describe("cleanupPushData", () => {
     expect(sub!.url.pathname).toMatch(/push_subscriptions$/);
     expect(sub!.url.searchParams.get("user_id")).toBe(`eq.${uid(2)}`);
     expect(rules!.url.pathname).toMatch(/push_rules$/);
+  });
+
+  it("leaves a browser alone when only its push service host is unknown to us", async () => {
+    const db = fakeDb(
+      [{ user_id: uid(1), ...ok, endpoint: "https://push.new-vendor.example/send/x" }],
+      [{ user_id: uid(1) }],
+    );
+    expect(await cleanupPushData(C, NOW, db.f)).toEqual({
+      invalidSubscriptions: 0,
+      orphanUsers: 0,
+      skipped: false,
+    });
+    expect(db.deletes()).toEqual([]);
+  });
+
+  it("keeps the rules of someone who added a browser after the first read", async () => {
+    let subReads = 0;
+    const calls: { url: URL; method: string }[] = [];
+    const f = (async (url: string, init: RequestInit = {}) => {
+      const u = new URL(url);
+      calls.push({ url: u, method: init.method ?? "GET" });
+      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      if (u.pathname.endsWith("/push_subscriptions"))
+        return Response.json(++subReads === 1 ? [] : [{ user_id: uid(1) }]);
+      return Response.json([{ user_id: uid(1) }, { user_id: uid(2) }]);
+    }) as typeof fetch;
+    const report = await cleanupPushData(C, NOW, f);
+    expect(report.orphanUsers).toBe(1);
+    const [del] = calls.filter((c) => c.method === "DELETE");
+    expect(del!.url.searchParams.get("user_id")).toBe(`in.(${uid(2)})`);
   });
 
   it("never judges from a partial list of browsers", async () => {
@@ -83,7 +119,8 @@ describe("cleanupPushData", () => {
     const rules = Array.from({ length: 1000 }, (_, i) => ({ user_id: uid(i + 1) }));
     const db = fakeDb([], rules);
     const report = await cleanupPushData(C, NOW, db.f);
-    expect(db.deletes().length).toBeLessThanOrEqual(CLEANUP_MAX_DELETES);
+    // Deletes and the re-reads before them share the cap.
+    expect(db.calls.length - 2).toBeLessThanOrEqual(CLEANUP_MAX_DELETES);
     expect(report.orphanUsers).toBe(db.deletes().length * 20);
   });
 

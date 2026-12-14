@@ -1,5 +1,5 @@
 import type { PushRuleRow, PushSubscriptionRow } from "./push-alerts";
-import { isValidSubscription } from "./web-push";
+import { isWellFormedSubscription } from "./web-push";
 
 /*
  * Database access for the scheduled push check (Phase 10f), over Supabase's REST API with the service role key.
@@ -72,14 +72,14 @@ export async function deletePushSubscription(
 
 /** Rules newer than this are never removed as orphans: their owner may be mid-way through switching alerts on. */
 export const ORPHAN_RULE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
-/** Most outside requests the cleanup spends on deleting, so one night stays well inside the free plan's 50. */
+/** Most outside requests the cleanup spends on deleting and the re-reads before them, so one night stays well inside the free plan's 50. */
 export const CLEANUP_MAX_DELETES = 20;
 /** Users whose rules one delete request removes. */
 const ORPHAN_USERS_PER_REQUEST = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface PushCleanupReport {
-  /** Saved browsers whose address or keys fail the checks the scheduled send applies (they could never be pushed to). */
+  /** Saved browsers built wrongly (not https, wrong key lengths): they could never be pushed to. */
   invalidSubscriptions: number;
   /** Users who have switched rules on but have no usable browser; their old rules were removed. */
   orphanUsers: number;
@@ -88,11 +88,12 @@ export interface PushCleanupReport {
 }
 
 /**
- * Nightly tidy of what the two-minute check cannot use: browsers that fail validation, and rules of people with no
- * usable browser left (for example after the push service reported their last browser gone). Both are skipped by
- * every check and only crowd the row limit. Nothing here removes a working subscription: a browser that merely fails
- * to receive is left alone (an outage or a wrong VAPID key looks the same as a dead browser, and a wrong guess
- * would silently switch off a person's alerts). Removed rules come back when the person switches alerts on again,
+ * Nightly tidy of what the two-minute check cannot use: browsers that are built wrongly, and rules of people with no
+ * browser left (for example after the push service reported their last browser gone). Both only crowd the row limit.
+ * Nothing here removes a subscription that might work: a browser that merely fails to receive is left alone (an
+ * outage or a wrong VAPID key looks the same as a dead browser), and so is one whose push service host is not on the
+ * allowlist, which can lag behind a browser vendor's real hosts. A wrong guess would silently switch off a person's
+ * alerts. Removed rules come back when the person switches alerts on again,
  * because the page copies its own rules up then (push-client.ts syncPushRules). Counts only in the report.
  */
 export async function cleanupPushData(
@@ -112,7 +113,7 @@ export async function cleanupPushData(
   const usable = new Set<string>();
   const invalid: PushSubscriptionRow[] = [];
   for (const s of subs) {
-    if (typeof s.user_id === "string" && isValidSubscription(s)) usable.add(s.user_id);
+    if (typeof s.user_id === "string" && isWellFormedSubscription(s)) usable.add(s.user_id);
     else invalid.push(s);
   }
   let deletes = 0;
@@ -141,12 +142,23 @@ export async function cleanupPushData(
     i < orphans.length && deletes < CLEANUP_MAX_DELETES;
     i += ORPHAN_USERS_PER_REQUEST
   ) {
-    const batch = orphans.slice(i, i + ORPHAN_USERS_PER_REQUEST);
+    // Read again just before deleting: someone may have added a browser since the first read. The read counts toward
+    // the night's request cap like a delete does.
+    deletes += 1;
+    const candidates = orphans.slice(i, i + ORPHAN_USERS_PER_REQUEST);
+    const again = await getRows<Pick<PushSubscriptionRow, "user_id">>(
+      c,
+      `push_subscriptions?select=user_id&user_id=in.(${candidates.join(",")})&limit=${ROW_LIMIT}`,
+      f,
+    );
+    const back = new Set(again.map((r) => r.user_id));
+    const batch = candidates.filter((u) => !back.has(u));
+    if (batch.length === 0) continue;
+    deletes += 1;
     const q = new URLSearchParams({
       user_id: `in.(${batch.join(",")})`,
       updated_at: `lt.${cutoff}`,
     });
-    deletes += 1;
     const res = await f(`${c.url.replace(/\/$/, "")}/rest/v1/push_rules?${q.toString()}`, {
       method: "DELETE",
       headers: headers(c),
