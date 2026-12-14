@@ -25,6 +25,11 @@ export const FLAG_DEFAULTS = {
    * is published before the owner has settled the open Esri terms question (plan 0a).
    */
   satellite: true,
+  /**
+   * The pushed live feed (dev-plan 20e): one stream from the server instead of a poll per tile. On by default. A tester can
+   * switch it off with `-livepush` in the stored flag list to compare; the server also has FEED_PUSH=off. Polling is the fallback.
+   */
+  livepush: true,
 } as const;
 
 /** Flags that only the build can switch off (see above). */

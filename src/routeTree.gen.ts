@@ -22,6 +22,7 @@ import { Route as StatusRouteImport } from './routes/status'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WhatsNewRouteImport } from './routes/whats-new'
 import { Route as ApiCspReportRouteImport } from './routes/api.csp-report'
+import { Route as ApiFeedStreamRouteImport } from './routes/api.feed-stream'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
 
 const IndexRoute = IndexRouteImport.update({
@@ -89,6 +90,11 @@ const ApiCspReportRoute = ApiCspReportRouteImport.update({
   path: '/api/csp-report',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFeedStreamRoute = ApiFeedStreamRouteImport.update({
+  id: '/api/feed-stream',
+  path: '/api/feed-stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -109,6 +115,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/whats-new': typeof WhatsNewRoute
   '/api/csp-report': typeof ApiCspReportRoute
+  '/api/feed-stream': typeof ApiFeedStreamRoute
   '/api/health': typeof ApiHealthRoute
 }
 export interface FileRoutesByTo {
@@ -125,6 +132,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/whats-new': typeof WhatsNewRoute
   '/api/csp-report': typeof ApiCspReportRoute
+  '/api/feed-stream': typeof ApiFeedStreamRoute
   '/api/health': typeof ApiHealthRoute
 }
 export interface FileRoutesById {
@@ -142,6 +150,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/whats-new': typeof WhatsNewRoute
   '/api/csp-report': typeof ApiCspReportRoute
+  '/api/feed-stream': typeof ApiFeedStreamRoute
   '/api/health': typeof ApiHealthRoute
 }
 export interface FileRouteTypes {
@@ -160,6 +169,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/whats-new'
     | '/api/csp-report'
+    | '/api/feed-stream'
     | '/api/health'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -176,6 +186,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/whats-new'
     | '/api/csp-report'
+    | '/api/feed-stream'
     | '/api/health'
   id:
     | '__root__'
@@ -192,6 +203,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/whats-new'
     | '/api/csp-report'
+    | '/api/feed-stream'
     | '/api/health'
   fileRoutesById: FileRoutesById
 }
@@ -209,6 +221,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   WhatsNewRoute: typeof WhatsNewRoute
   ApiCspReportRoute: typeof ApiCspReportRoute
+  ApiFeedStreamRoute: typeof ApiFeedStreamRoute
   ApiHealthRoute: typeof ApiHealthRoute
 }
 
@@ -305,6 +318,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCspReportRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/feed-stream': {
+      id: '/api/feed-stream'
+      path: '/api/feed-stream'
+      fullPath: '/api/feed-stream'
+      preLoaderRoute: typeof ApiFeedStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -329,6 +349,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   WhatsNewRoute: WhatsNewRoute,
   ApiCspReportRoute: ApiCspReportRoute,
+  ApiFeedStreamRoute: ApiFeedStreamRoute,
   ApiHealthRoute: ApiHealthRoute,
 }
 export const routeTree = rootRouteImport

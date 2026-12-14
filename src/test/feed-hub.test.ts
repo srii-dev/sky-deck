@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FeedResponse } from "@/lib/aircraft";
-import { loadFeedShared } from "@/lib/feed-hub.server";
+import { feedPushOff, loadFeedShared, openFeedStream } from "@/lib/feed-hub.server";
 
 const g = globalThis as { __env__?: unknown };
 const answer = (tag: string) => ({ aircraft: [], tag }) as unknown as FeedResponse;
@@ -43,5 +43,76 @@ describe("loadFeedShared", () => {
     };
     const local = vi.fn(async () => answer("local"));
     expect(await loadFeedShared(1, 2, 75, local)).toEqual(answer("local"));
+  });
+});
+
+describe("openFeedStream", () => {
+  const req = (query: string) => new Request(`https://skydeck.test/api/feed-stream?${query}`);
+
+  afterEach(() => {
+    delete g.__env__;
+  });
+
+  it("answers 400 for a malformed query without touching the hub", async () => {
+    const fetchHub = vi.fn();
+    g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ fetch: fetchHub }) } };
+    expect((await openFeedStream(req("c=nope"))).status).toBe(400);
+    expect((await openFeedStream(req(""))).status).toBe(400);
+    expect(fetchHub).not.toHaveBeenCalled();
+  });
+
+  it("passes the query to the shared object and returns its stream", async () => {
+    const stream = new Response("hi", { headers: { "Content-Type": "text/event-stream" } });
+    const fetchHub = vi.fn(async (_r: Request) => stream);
+    g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ fetch: fetchHub }) } };
+    const res = await openFeedStream(req("c=40.7,-74,100&p=41.5,-74,100"));
+    expect(res).toBe(stream);
+    const sent = fetchHub.mock.calls[0]![0];
+    expect(new URL(sent.url).pathname).toBe("/stream");
+    expect(new URL(sent.url).searchParams.getAll("c")).toEqual(["40.7,-74,100"]);
+    expect(new URL(sent.url).searchParams.getAll("p")).toEqual(["41.5,-74,100"]);
+  });
+
+  it("sends the object only the checked tiles and the visitor key the route made", async () => {
+    const fetchHub = vi.fn(async (_r: Request) => new Response("hi"));
+    g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ fetch: fetchHub }) } };
+    await openFeedStream(req("c=40.7,-74,100&o=forged&evil=1"), "203.0.113.9");
+    const sent = new URL(fetchHub.mock.calls[0]![0].url);
+    expect([...sent.searchParams.keys()].sort()).toEqual(["c", "o"]);
+    expect(sent.searchParams.get("o")).toBe("203.0.113.9");
+  });
+
+  it("passes a full object's 503 on, so the browser polls", async () => {
+    const full = new Response(null, { status: 503 });
+    g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ fetch: async () => full }) } };
+    expect((await openFeedStream(req("c=40.7,-74,100"))).status).toBe(503);
+  });
+
+  it("falls back to this instance's own stream when there is no shared object or it fails", async () => {
+    const none = await openFeedStream(req("c=40.7,-74,100"));
+    expect(none.status).toBe(200);
+    expect(none.headers.get("Content-Type")).toContain("text/event-stream");
+    await none.body!.cancel();
+    g.__env__ = {
+      FEED_HUB: {
+        idFromName: () => "id",
+        get: () => ({
+          fetch: async () => {
+            throw new Error("down");
+          },
+        }),
+      },
+    };
+    const broken = await openFeedStream(req("c=40.7,-74,100"));
+    expect(broken.status).toBe(200);
+    await broken.body!.cancel();
+  });
+});
+
+describe("feedPushOff", () => {
+  it("is off only when FEED_PUSH says so", () => {
+    expect(feedPushOff({})).toBe(false);
+    expect(feedPushOff({ FEED_PUSH: "on" })).toBe(false);
+    expect(feedPushOff({ FEED_PUSH: " OFF " })).toBe(true);
   });
 });
