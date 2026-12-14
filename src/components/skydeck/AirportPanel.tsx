@@ -5,6 +5,7 @@ import { ExternalLink, Star, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { usePanelFocus } from "@/hooks/use-panel-focus";
 import { useSheetInset } from "@/hooks/use-sheet-inset";
 import { AirportAiBrief } from "@/components/skydeck/AirportAiBrief";
 import { getAirportAtis, getAirportBrief } from "@/lib/airport.functions";
@@ -96,6 +97,7 @@ export function AirportPanel({
   const [graceOver, setGraceOver] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   useSheetInset(panelRef);
+  usePanelFocus("Airport details");
   useEffect(() => {
     const t = setTimeout(() => setGraceOver(true), 8000);
     return () => clearTimeout(t);
@@ -151,13 +153,15 @@ export function AirportPanel({
       ref={panelRef}
       data-map-panel
       aria-label="Airport details"
+      data-panel-focus
+      tabIndex={-1}
       onKeyDown={(e) => {
         // Only while focus is inside the panel (portalled dialogs and the map are not).
         if (e.key === "Escape" && !e.defaultPrevented && e.currentTarget.contains(e.target as Node))
           onClose();
       }}
       className={cn(
-        "glass-panel pointer-events-auto fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)]",
+        "glass-panel pointer-events-auto fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden outline-none rounded-t-xl pb-[env(safe-area-inset-bottom)]",
         "md:absolute md:inset-x-auto md:bottom-4 md:right-14 md:z-30 md:w-[360px] md:rounded-lg md:pb-0",
       )}
       style={{ maxHeight: "min(70vh, calc(100dvh - var(--hud-h, 76px) - 8px))" }}
@@ -203,9 +207,20 @@ export function AirportPanel({
           </div>
         )}
         {brief.isError && (
-          <p className="text-sm text-muted-foreground">
-            Could not load airport data. Try again shortly.
-          </p>
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 text-sm"
+          >
+            <span className="text-muted-foreground">Could not load airport data.</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={brief.isFetching}
+              onClick={() => void brief.refetch()}
+            >
+              Try again
+            </Button>
+          </div>
         )}
 
         {b && b.failed.length > 0 && (
@@ -307,7 +322,15 @@ export function AirportPanel({
             <section aria-label="ATIS" className="space-y-1.5">
               <div className="hud-label">ATIS</div>
               {atisQuery.isPending ? (
-                <p className="text-sm text-muted-foreground">Loading…</p>
+                <div
+                  role="status"
+                  aria-busy="true"
+                  aria-label="Loading ATIS"
+                  className="space-y-1.5"
+                >
+                  <Skeleton className="h-3 w-1/3" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
               ) : atisQuery.isError || atisQuery.data?.atis === null ? (
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="text-muted-foreground">ATIS is not available right now.</span>

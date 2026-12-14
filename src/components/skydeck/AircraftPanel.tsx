@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useFlag } from "@/hooks/use-flag";
+import { usePanelFocus } from "@/hooks/use-panel-focus";
 import { useSheetInset } from "@/hooks/use-sheet-inset";
 import { formatLastSeen } from "@/lib/live-status";
 import { getFlightRoute } from "@/lib/adsb.functions";
@@ -111,6 +112,7 @@ export function AircraftPanel(props: Props) {
   const swiped = useRef(false);
   const sheetRef = useRef<HTMLElement>(null);
   useSheetInset(sheetRef);
+  usePanelFocus("Aircraft details");
   const status = flightStatus(a);
   const emg = isEmergency(a.squawk);
   const code = airlineCode(a.callsign);
@@ -245,8 +247,21 @@ export function AircraftPanel(props: Props) {
             </div>
           </div>
         ) : (
-          <div className="text-sm text-muted-foreground">
-            {route.isLoading ? "Looking up route…" : "Route not available"}
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 text-sm text-muted-foreground"
+          >
+            <span>{route.isLoading ? "Looking up route…" : "Route not available"}</span>
+            {route.isError && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={route.isFetching}
+                onClick={() => void route.refetch()}
+              >
+                Try again
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -471,8 +486,10 @@ export function AircraftPanel(props: Props) {
       <section
         ref={sheetRef}
         aria-label="Aircraft details"
+        data-panel-focus
+        tabIndex={-1}
         onKeyDown={closeOnEscape}
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-xl border border-panel-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-panel)] md:hidden"
+        className="pointer-events-auto outline-none fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-xl border border-panel-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-panel)] md:hidden"
         style={{ maxHeight: "min(70vh, calc(100dvh - var(--hud-h, 76px) - 8px))" }}
       >
         {/* The handle is a 40 px tall touch target; a swipe up or down opens or closes the details. */}
@@ -519,8 +536,10 @@ export function AircraftPanel(props: Props) {
       <aside
         data-map-panel
         aria-label="Aircraft details"
+        data-panel-focus
+        tabIndex={-1}
         onKeyDown={closeOnEscape}
-        className="glass-panel scanline pointer-events-auto absolute bottom-4 right-14 z-30 hidden w-[360px] flex-col overflow-hidden rounded-lg md:flex"
+        className="glass-panel scanline outline-none pointer-events-auto absolute bottom-4 right-14 z-30 hidden w-[360px] flex-col overflow-hidden rounded-lg md:flex"
         style={{ top: "calc(var(--hud-h, 76px) + 8px)" }}
       >
         <div className="border-b border-border/60 p-4">{header(false)}</div>

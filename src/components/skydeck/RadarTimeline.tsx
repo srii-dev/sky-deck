@@ -23,12 +23,23 @@ export function RadarTimeline({ radar, now }: Props) {
       aria-label="Radar timeline"
       className="glass-panel pointer-events-auto flex w-[min(92vw,420px)] max-w-full flex-col gap-1 rounded-md px-3 py-2"
     >
+      {/* Always in the page, so a screen reader announces the wait and the failure when they appear. */}
+      <span role="status" className="sr-only">
+        {radar.error
+          ? "Radar is not available right now."
+          : radar.loading || frames.length === 0
+            ? "Loading radar…"
+            : ""}
+      </span>
       {radar.error ? (
-        <p className="text-sm text-muted-foreground">Radar is not available right now.</p>
+        <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+          <span>Radar is not available right now.</span>
+          <Button variant="outline" size="sm" onClick={radar.retry}>
+            Try again
+          </Button>
+        </div>
       ) : radar.loading || frames.length === 0 ? (
-        <p role="status" className="hud-label animate-pulse">
-          Loading radar…
-        </p>
+        <p className="hud-label animate-pulse">Loading radar…</p>
       ) : (
         <>
           <div className="flex items-center gap-2">

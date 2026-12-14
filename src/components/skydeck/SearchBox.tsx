@@ -43,7 +43,9 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
     storeRecent(next);
   };
 
-  const pick = (it: Item) => {
+  // `keepFocus`: picked with Enter, so focus stays in the box and the panel that opens takes it (use-panel-focus.ts).
+  // A tap or click on a suggestion drops focus instead, which also closes the on-screen keyboard on a phone.
+  const pick = (it: Item, keepFocus = false) => {
     if (it.kind === "recent") {
       setQ(it.term);
       setActive(0);
@@ -54,19 +56,19 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
     else onAirport(it.a);
     setOpen(false);
     setQ("");
-    inputRef.current?.blur();
+    if (!keepFocus) inputRef.current?.blur();
   };
 
   const submit = async () => {
-    if (items[active]) return pick(items[active]);
+    if (items[active]) return pick(items[active], true);
     const s = q.trim();
     if (s.length < 2) return;
     const apt = findAirport(s);
-    if (apt) return pick({ kind: "apt", a: apt });
+    if (apt) return pick({ kind: "apt", a: apt }, true);
     setBusy(true);
     try {
       const res = await searchAircraft({ data: { q: s } });
-      if (res.aircraft[0]) pick({ kind: "ac", a: res.aircraft[0] });
+      if (res.aircraft[0]) pick({ kind: "ac", a: res.aircraft[0] }, true);
       else toast(res.error ?? `No live aircraft or airport matches “${s.toUpperCase()}”`);
     } catch {
       toast.error("Search failed — try again");

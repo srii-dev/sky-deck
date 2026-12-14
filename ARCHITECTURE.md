@@ -68,10 +68,11 @@ Status 2026-11-25: a Supabase project exists; email sign-in works end to end in 
 
 ## Scheduled jobs and closed-page alerts (2026-11-25)
 
-Cron triggers are declared in `vite.config.ts` (`triggers.crons`) and handled by two Nitro runtime plugins on the `cloudflare:scheduled` hook; each ignores the other's cron. The Free plan allows 5 cron triggers per account.
+Cron triggers are declared in `vite.config.ts` (`triggers.crons`) and handled by two Nitro runtime plugins (three triggers) on the `cloudflare:scheduled` hook; each ignores the other's cron. The Free plan allows 5 cron triggers per account.
 
 - `17 4 * * *`, `src/server/keepalive.plugin.ts` and `src/lib/supabase-keepalive.server.ts` (18f): one anonymous read of `profiles` (row-level security returns no row) so the free Supabase project is not paused after a week without activity. Logs `[keepalive]` with the status only.
 - `*/2 * * * *`, `src/server/push-cron.ts` (10f): calls `check()` on the global `PushHub` object, but only when `VAPID_PRIVATE_KEY` is set. Logs `[push-check]` with counts only.
+- `43 3 * * *`, same plugin (18f): calls `cleanup()` on the same object (`cleanupPushData` in `src/lib/push-store.server.ts`). It deletes saved browsers that are built wrongly (not https, wrong key lengths; an unknown push service host is left alone) and rules (older than a day) of users with no usable browser, re-reading each user's browsers just before deleting their rules, at most 20 requests a night, and does nothing when the browser list is at its read limit. It never removes a working subscription because pushes failed: an outage or a wrong VAPID key looks the same as a dead browser. Logs `[push-cleanup]` with counts only.
 
 Closed-page alerts (web push), end to end:
 

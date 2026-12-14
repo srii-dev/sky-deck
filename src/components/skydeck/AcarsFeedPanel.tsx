@@ -520,7 +520,9 @@ export function AcarsFeedPanel({
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {status.error && (
-              <p className="px-4 pb-2 text-xs text-destructive-text">{status.error}</p>
+              <p role="alert" className="px-4 pb-2 text-xs text-destructive-text">
+                {status.error}
+              </p>
             )}
             {aiError?.state === "failed" && (
               <p className="px-4 pb-2 text-[11px] text-muted-foreground">
@@ -530,7 +532,9 @@ export function AcarsFeedPanel({
               </p>
             )}
             {!messages.length && !status.error && (
-              <p className="px-4 text-sm text-muted-foreground">Loading messages…</p>
+              <p role="status" className="px-4 text-sm text-muted-foreground">
+                Loading messages…
+              </p>
             )}
             {messages.length > 0 && !shown.length && (
               <p className="px-4 text-sm text-muted-foreground">

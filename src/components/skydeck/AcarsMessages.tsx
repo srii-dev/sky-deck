@@ -158,8 +158,15 @@ export function AcarsMessages({
       )}
 
       {state.status === "done" && !state.result.ok && (
-        <p className="text-xs font-medium text-destructive-text">{state.result.error}</p>
+        <p role="alert" className="text-xs font-medium text-destructive-text">
+          {state.result.error}
+        </p>
       )}
+
+      {/* Always in the page so a screen reader announces the wait. */}
+      <span role="status" className="sr-only">
+        {loading ? "Loading ACARS messages…" : ""}
+      </span>
 
       <Button variant="hud" size="sm" onClick={run} disabled={loading}>
         {loading

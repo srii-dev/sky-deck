@@ -38,13 +38,19 @@ export function FlightAiBrief({ hex, facts }: { hex: string; facts: string }) {
       ) : (
         <>
           <Button variant="panel" size="sm" onClick={run} disabled={state.status === "loading"}>
-            {state.status === "loading" ? "Writing…" : "Explain with AI"}
+            {state.status === "loading"
+              ? "Writing…"
+              : state.status === "failed"
+                ? "Try again"
+                : "Explain with AI"}
           </Button>
-          {state.status === "failed" && (
-            <p className="text-xs text-muted-foreground">{state.error}</p>
-          )}
         </>
       )}
+      {/* Always in the page, so a screen reader announces the wait and the failure when they appear. */}
+      <p role="status" className="text-xs text-muted-foreground empty:hidden">
+        {state.status === "loading" ? "Writing a description…" : ""}
+        {state.status === "failed" ? state.error : ""}
+      </p>
     </div>
   );
 }
