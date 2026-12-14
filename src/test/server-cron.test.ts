@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KEEPALIVE_CRON } from "@/lib/supabase-keepalive.server";
-import pushCron, { PUSH_CRON, runScheduledPushCheck } from "@/server/push-cron";
+import pushCron, { PUSH_CLEANUP_CRON, PUSH_CRON, runScheduledPushCheck } from "@/server/push-cron";
 
 /* The Worker's cron triggers: the two-minute closed-page alert check and the daily Supabase keep-alive. */
 
@@ -30,9 +30,12 @@ function hooksFor(plugin: (nitro: never) => void): Scheduled {
   return handler;
 }
 
-function pushHub(check: () => Promise<unknown>) {
+function pushHub(
+  check: () => Promise<unknown>,
+  cleanup: () => Promise<unknown> = async () => ({}),
+) {
   const idFromName = vi.fn((n: string) => "id:" + n);
-  const get = vi.fn(() => ({ check: vi.fn(check) }));
+  const get = vi.fn(() => ({ check: vi.fn(check), cleanup: vi.fn(cleanup) }));
   return { ns: { idFromName, get }, idFromName, get };
 }
 
@@ -65,6 +68,46 @@ describe("scheduled push check", () => {
     expect(hub.idFromName).toHaveBeenCalledWith("global");
     expect(hub.get).toHaveBeenCalledWith("id:global");
     expect(log).toHaveBeenCalledWith("[push-check]", JSON.stringify(report));
+  });
+
+  it("runs the nightly cleanup on its own schedule and logs counts only", async () => {
+    expect(PUSH_CLEANUP_CRON).toBe("43 3 * * *");
+    expect(new Set([PUSH_CLEANUP_CRON, PUSH_CRON, KEEPALIVE_CRON]).size).toBe(3);
+    const report = { invalidSubscriptions: 1, orphanUsers: 2, skipped: false };
+    const check = vi.fn(async () => ({}));
+    const cleanup = vi.fn(async () => report);
+    const ns = {
+      idFromName: (n: string) => n,
+      get: () => ({ check, cleanup }),
+    };
+    await runScheduledPushCheck({
+      controller: { cron: PUSH_CLEANUP_CRON },
+      env: { PUSH_HUB: ns, VAPID_PRIVATE_KEY: VAPID },
+    });
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(check).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith("[push-cleanup]", JSON.stringify(report));
+  });
+
+  it("does not run the cleanup before the VAPID private key is set, and never throws", async () => {
+    const hub = pushHub(
+      async () => ({}),
+      async () => {
+        throw new Error("object reset");
+      },
+    );
+    await runScheduledPushCheck({
+      controller: { cron: PUSH_CLEANUP_CRON },
+      env: { PUSH_HUB: hub.ns },
+    });
+    expect(hub.get).not.toHaveBeenCalled();
+    await expect(
+      runScheduledPushCheck({
+        controller: { cron: PUSH_CLEANUP_CRON },
+        env: { PUSH_HUB: hub.ns, VAPID_PRIVATE_KEY: VAPID },
+      }),
+    ).resolves.toBe(undefined);
+    expect(err).toHaveBeenCalledWith("[push-cleanup] failed:", "object reset");
   });
 
   it("ignores other cron triggers", async () => {

@@ -93,18 +93,25 @@ export function isPushServiceHost(host: string): boolean {
   return PUSH_HOSTS.includes(h) || PUSH_HOST_SUFFIXES.some((s) => h.endsWith(s));
 }
 
-/** Whether a subscription from the browser looks usable (a known push service over https, keys of the right length). */
-export function isValidSubscription(s: PushSubscriptionKeys): boolean {
+/**
+ * Whether a subscription is built correctly: an https address (no port or login, at most 1000 characters) and keys
+ * of the right length. Says nothing about the push service host, which can change over time (see isPushServiceHost).
+ */
+export function isWellFormedSubscription(s: PushSubscriptionKeys): boolean {
   try {
     const url = new URL(s.endpoint);
     if (url.protocol !== "https:" || s.endpoint.length > 1000) return false;
     if (url.port !== "" || url.username !== "" || url.password !== "") return false;
-    if (!isPushServiceHost(url.hostname)) return false;
     const p = base64UrlDecode(s.p256dh);
     return p.length === 65 && p[0] === 4 && base64UrlDecode(s.auth).length === 16;
   } catch {
     return false;
   }
+}
+
+/** Whether a subscription from the browser looks usable (a known push service over https, keys of the right length). */
+export function isValidSubscription(s: PushSubscriptionKeys): boolean {
+  return isWellFormedSubscription(s) && isPushServiceHost(new URL(s.endpoint).hostname);
 }
 
 async function hkdf(
