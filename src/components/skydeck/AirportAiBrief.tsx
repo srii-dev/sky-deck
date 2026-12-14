@@ -64,16 +64,20 @@ export function AirportAiBrief({
             onClick={run}
             disabled={state.status === "loading" || !ready}
           >
-            {state.status === "loading" ? "Writing…" : "Explain with AI"}
+            {state.status === "loading"
+              ? "Writing…"
+              : state.status === "failed"
+                ? "Try again"
+                : "Explain with AI"}
           </Button>
-          {!ready && (
-            <p className="text-xs text-muted-foreground">Waiting for the aircraft on the map…</p>
-          )}
-          {state.status === "failed" && (
-            <p className="text-xs text-muted-foreground">{state.error}</p>
-          )}
         </>
       )}
+      {/* Always in the page, so a screen reader announces the wait and the failure when they appear. */}
+      <p role="status" className="text-xs text-muted-foreground empty:hidden">
+        {state.status === "loading" ? "Writing a description…" : ""}
+        {state.status === "failed" ? state.error : ""}
+        {state.status === "idle" && !ready ? " Waiting for the aircraft on the map…" : ""}
+      </p>
     </div>
   );
 }

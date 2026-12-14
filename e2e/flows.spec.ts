@@ -117,6 +117,22 @@ test("search by callsign, registration and hex opens the panel with the stub's v
   await expect(p.getByText("A5C999", { exact: true })).toBeVisible();
 });
 
+test("keyboard only: Enter in the search box moves focus into the panel, Escape gives it back", async ({
+  page,
+}) => {
+  await openMap(page);
+  await searchBox(page).fill("SKD303");
+  await searchBox(page).press("Enter");
+  await expect(heading(page, "SKD303")).toBeVisible();
+  await expect(panel(page)).toBeFocused();
+  // The next Tab lands on a control inside the panel, not back at the top of the page.
+  await page.keyboard.press("Tab");
+  await expect(panel(page).locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await expect(searchBox(page)).toBeFocused();
+});
+
 test("the route comes from the stub's route lookup", async ({ page }) => {
   await openMap(page);
   await pick(page, "SKD101", "SKD101");

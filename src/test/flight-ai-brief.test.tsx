@@ -42,7 +42,9 @@ describe("FlightAiBrief", () => {
     explainFlight.mockResolvedValue({ ok: false, error: "Too many AI requests. Wait a moment." });
     render(<FlightAiBrief hex="abc123" facts="Callsign: TST123" />);
     fireEvent.click(screen.getByRole("button", { name: "Explain with AI" }));
-    expect(await screen.findByText("Too many AI requests. Wait a moment.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Explain with AI" })).toBeTruthy();
+    const message = await screen.findByText("Too many AI requests. Wait a moment.");
+    // The message sits in a live region that was already on the page, so a screen reader announces it.
+    expect(message.getAttribute("role")).toBe("status");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });
