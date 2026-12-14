@@ -22,6 +22,8 @@ export interface AirspaceData {
   /** A layer is on but the view is too wide to load areas. */
   tooWide: boolean;
   failed: boolean;
+  /** Ask again for the layers that failed. */
+  retry: () => void;
 }
 
 const EMPTY: Airspace[] = [];
@@ -71,5 +73,9 @@ export function useAirspace(choices: AirspaceChoices, viewport: Viewport | null)
     areas,
     tooWide: any && !!b && !box,
     failed: (choices.controlled && controlled.isError) || (choices.special && special.isError),
+    retry: () => {
+      if (choices.controlled && controlled.isError) void controlled.refetch();
+      if (choices.special && special.isError) void special.refetch();
+    },
   };
 }

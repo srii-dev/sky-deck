@@ -39,6 +39,8 @@ export interface RadarControls {
   setPlaying: (p: boolean) => void;
   loading: boolean;
   error: boolean;
+  /** Ask for the frame list again after an error. */
+  retry: () => void;
 }
 
 export interface WeatherLayers {
@@ -48,6 +50,8 @@ export interface WeatherLayers {
   pireps: Pirep[];
   advisoryFailed: boolean;
   pirepFailed: boolean;
+  /** Ask again for whichever of the advisory and pilot report lists failed. */
+  retryFailed: () => void;
 }
 
 async function fetchRadarIndex() {
@@ -153,11 +157,16 @@ export function useWeatherLayers(
       setPlaying,
       loading: choices.radar && radarQuery.isPending,
       error: choices.radar && radarQuery.isError,
+      retry: () => void radarQuery.refetch(),
     },
     advisories,
     pireps,
     advisoryFailed:
       choices.advisories && (advisoryQuery.isError || (advisoryQuery.data?.failed.length ?? 0) > 0),
     pirepFailed: choices.pireps && pirepQuery.isError,
+    retryFailed: () => {
+      if (choices.advisories) void advisoryQuery.refetch();
+      if (choices.pireps && box) void pirepQuery.refetch();
+    },
   };
 }

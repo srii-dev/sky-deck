@@ -24,7 +24,15 @@ export function RadarTimeline({ radar, now }: Props) {
       className="glass-panel pointer-events-auto flex w-[min(92vw,420px)] max-w-full flex-col gap-1 rounded-md px-3 py-2"
     >
       {radar.error ? (
-        <p className="text-sm text-muted-foreground">Radar is not available right now.</p>
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 text-sm text-muted-foreground"
+        >
+          <span>Radar is not available right now.</span>
+          <Button variant="outline" size="sm" onClick={radar.retry}>
+            Try again
+          </Button>
+        </div>
       ) : radar.loading || frames.length === 0 ? (
         <p role="status" className="hud-label animate-pulse">
           Loading radar…
