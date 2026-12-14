@@ -31,6 +31,13 @@ export const MAX_STREAM_MS = 15 * 60 * 1000;
 const IDLE_TILE_MS = 30_000;
 export const MAX_TILES_PER_STREAM = 9;
 export const MAX_STREAMS = 2000;
+/** Streams one visitor (one address) may hold open at once: a few tabs, not a script. */
+export const MAX_STREAMS_PER_VISITOR = 4;
+/**
+ * Distinct tiles the hub refreshes at once. A crowd of 1,000 visitors needed about 125 (`feed-load.test.ts`); a client
+ * that names arbitrary tiles can not make the hub spend the provider budget on more than this many.
+ */
+export const MAX_ACTIVE_TILES = 400;
 /** A stream whose queue stays over this many bytes for a few messages in a row is closed (slow client). */
 const QUEUE_BYTES = 256 * 1024;
 const SLOW_STRIKES = 3;
@@ -82,6 +89,7 @@ export function parseStreamTiles(params: URLSearchParams): StreamTile[] | null {
 
 interface Subscriber {
   id: number;
+  owner: string | undefined;
   /** Snapped tile key to the key this browser uses for it. */
   names: Map<string, string>;
   /** Snapped tile keys whose full copy this browser already has. */
@@ -125,6 +133,8 @@ export interface FeedStreamDeps {
   /** Cancels the arranged call. */
   unschedule?: () => void;
   maxStreams?: number;
+  maxPerVisitor?: number;
+  maxTiles?: number;
 }
 
 const encoder = new TextEncoder();
@@ -135,6 +145,10 @@ export class FeedStreamHub {
   private readonly schedule: (ms: number) => void;
   private readonly unschedule: () => void;
   private readonly maxStreams: number;
+  private readonly maxPerVisitor: number;
+  private readonly maxTiles: number;
+  /** Open streams per visitor key, in memory only. */
+  private readonly perOwner = new Map<string, number>();
   private readonly tiles = new Map<string, Tile>();
   private readonly subs = new Set<Subscriber>();
   private ticking = false;
@@ -151,6 +165,8 @@ export class FeedStreamHub {
     this.schedule = deps.schedule ?? (() => undefined);
     this.unschedule = deps.unschedule ?? (() => undefined);
     this.maxStreams = deps.maxStreams ?? MAX_STREAMS;
+    this.maxPerVisitor = deps.maxPerVisitor ?? MAX_STREAMS_PER_VISITOR;
+    this.maxTiles = deps.maxTiles ?? MAX_ACTIVE_TILES;
   }
 
   get streamCount(): number {
@@ -161,14 +177,31 @@ export class FeedStreamHub {
     return this.tiles.size;
   }
 
-  /** Opens a stream of server-sent events for these tiles. Null when the hub is full. */
-  open(tiles: readonly StreamTile[], signal?: AbortSignal): Response | null {
+  /**
+   * Opens a stream of server-sent events for these tiles. Null when the hub is full, the visitor (`owner`, the key the
+   * route made from the request) already holds its share of streams, or the tiles would take it past its tile limit.
+   */
+  open(tiles: readonly StreamTile[], signal?: AbortSignal, owner?: string): Response | null {
     if (this.subs.size >= this.maxStreams) return null;
+    if (owner && (this.perOwner.get(owner) ?? 0) >= this.maxPerVisitor) return null;
+    let fresh = 0;
+    for (const t of tiles) {
+      const snapped = snapFeedCircle(t.lat, t.lon, t.radiusNm);
+      const live = this.tiles.get(`${snapped.lat},${snapped.lon},${snapped.radiusNm}`);
+      if (!live || live.subs.size === 0) fresh++;
+    }
+    if (fresh > 0) {
+      let active = 0;
+      for (const tile of this.tiles.values()) if (tile.subs.size > 0) active++;
+      if (active + fresh > this.maxTiles) return null;
+    }
+    if (owner) this.perOwner.set(owner, (this.perOwner.get(owner) ?? 0) + 1);
     const now = this.now();
     let controller!: ReadableStreamDefaultController<Uint8Array>;
     let slow = 0;
     const sub: Subscriber = {
       id: this.nextId++,
+      owner,
       names: new Map(),
       have: new Set(),
       view: new Set(),
@@ -257,6 +290,11 @@ export class FeedStreamHub {
 
   private drop(sub: Subscriber): void {
     if (!this.subs.delete(sub)) return;
+    if (sub.owner) {
+      const left = (this.perOwner.get(sub.owner) ?? 1) - 1;
+      if (left > 0) this.perOwner.set(sub.owner, left);
+      else this.perOwner.delete(sub.owner);
+    }
     sub.close();
     const now = this.now();
     for (const key of sub.names.keys()) {

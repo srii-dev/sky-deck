@@ -73,6 +73,15 @@ describe("openFeedStream", () => {
     expect(new URL(sent.url).searchParams.getAll("p")).toEqual(["41.5,-74,100"]);
   });
 
+  it("sends the object only the checked tiles and the visitor key the route made", async () => {
+    const fetchHub = vi.fn(async (_r: Request) => new Response("hi"));
+    g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ fetch: fetchHub }) } };
+    await openFeedStream(req("c=40.7,-74,100&o=forged&evil=1"), "203.0.113.9");
+    const sent = new URL(fetchHub.mock.calls[0]![0].url);
+    expect([...sent.searchParams.keys()].sort()).toEqual(["c", "o"]);
+    expect(sent.searchParams.get("o")).toBe("203.0.113.9");
+  });
+
   it("passes a full object's 503 on, so the browser polls", async () => {
     const full = new Response(null, { status: 503 });
     g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ fetch: async () => full }) } };

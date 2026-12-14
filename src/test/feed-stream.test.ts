@@ -343,6 +343,29 @@ describe("FeedStreamHub", () => {
     await c.cancel();
   });
 
+  it("holds one visitor to a few streams and frees the place when one closes", async () => {
+    const t = setup(async () => answer([]));
+    const open = () => t.hub.open([tile("40,-74,100")], undefined, "203.0.113.9");
+    const first = [open(), open(), open(), open()];
+    expect(first.every((r) => r !== null)).toBe(true);
+    expect(open()).toBeNull();
+    // Another visitor is not affected.
+    const other = t.hub.open([tile("40,-74,100")], undefined, "198.51.100.2");
+    expect(other).not.toBeNull();
+    await first[0]!.body!.cancel();
+    await flush();
+    expect(open()).not.toBeNull();
+  });
+
+  it("refuses a stream that would take the hub past its tile limit, but not one on tiles already watched", () => {
+    const hub = new FeedStreamHub({ load: async () => answer([]), maxTiles: 2 });
+    expect(hub.open([tile("10,10,100"), tile("20,20,100")])).not.toBeNull();
+    expect(hub.open([tile("30,30,100")])).toBeNull();
+    expect(hub.open([tile("10,10,100")])).not.toBeNull();
+    // A tile that snaps to a watched one is not new either.
+    expect(hub.open([tile("10.01,10.01,98")])).not.toBeNull();
+  });
+
   it("serves the event stream headers", () => {
     const t = setup(async () => answer([]));
     const res = t.hub.open([tile("40,-74,100")])!;

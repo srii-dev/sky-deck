@@ -9,7 +9,7 @@ import { createKeyedLimiter, visitorKey } from "@/lib/rate-limit";
  * message of a tile has every aircraft; later ones only the changes (src/lib/feed-delta.ts). The browser keeps
  * polling `getAircraftFeed` when this answers anything but a stream, so FEED_PUSH=off (a Worker variable) is a
  * safe switch-off. The browser never reaches a provider; the tiles are loaded by the same code as the polling path.
- * Opening a stream is limited per visitor so a script cannot hold hundreds of them.
+ * Opening a stream is limited per visitor here (per instance), and the hub caps open streams per visitor and the distinct tiles it refreshes.
  */
 const opens = createKeyedLimiter({ max: 20, windowMs: 60_000 });
 const quiet = { "Cache-Control": "no-store" };

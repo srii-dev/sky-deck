@@ -53,8 +53,10 @@ export class FeedHub extends DurableObject {
     if (url.pathname !== "/stream") return new Response(null, { status: 404 });
     const tiles = parseStreamTiles(url.searchParams);
     if (!tiles) return new Response(null, { status: 400 });
+    // The route sets `o` from the request's address (never from the browser); it is kept in memory to count streams.
+    const owner = url.searchParams.get("o")?.slice(0, 64) || undefined;
     return (
-      this.stream.open(tiles, request.signal) ??
+      this.stream.open(tiles, request.signal, owner) ??
       new Response(null, { status: 503, headers: { "Retry-After": "30" } })
     );
   }
