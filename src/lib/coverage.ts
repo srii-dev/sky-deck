@@ -97,6 +97,7 @@ function latticeCircles(
   cellNm: number,
   radiusNm: number,
   tier: CoverageTier,
+  limit: number = MAX_CIRCLES,
 ): CoveragePlan {
   const b = v.bounds;
   const south = Math.max(-MAX_LAT, b.south);
@@ -124,9 +125,9 @@ function latticeCircles(
   }
   cells.sort((a, b2) => a.d - b2.d);
   return {
-    circles: cells.slice(0, MAX_CIRCLES).map(({ d: _d, ...c }) => c),
+    circles: cells.slice(0, limit).map(({ d: _d, ...c }) => c),
     tier,
-    partial: cells.length > MAX_CIRCLES,
+    partial: cells.length > limit,
     totalNeeded: cells.length,
   };
 }
@@ -163,6 +164,37 @@ export function planCoverage(v: CoverageView): CoveragePlan {
   }
 
   return latticeCircles(view, CELL_NM, Math.floor((CELL_NM * Math.SQRT2) / 2), "wide");
+}
+
+/** Most prefetch tiles kept around a view (dev-plan 20i). */
+export const BUFFER_MAX = 3;
+/** How far beyond each edge of the view the prefetch looks, as a share of the view's size. */
+export const BUFFER_PAD = 0.35;
+
+/**
+ * Tiles just outside the view, on the same fixed lattice as the view's own tiles, so that panning a little finds
+ * their aircraft already loaded instead of an empty patch. Only zoomed-in views (the fine and medium lattices)
+ * have them: a wide view's tiles already reach past its edges. The nearest ones come first, at most BUFFER_MAX,
+ * and none when the view itself already needs the most tiles one request can carry.
+ */
+export function planBuffer(v: CoverageView, primary: CoveragePlan): Circle[] {
+  const b = v.bounds;
+  if (!b || primary.partial || (primary.tier !== "fine" && primary.tier !== "medium")) return [];
+  const padLat = (b.north - b.south) * BUFFER_PAD;
+  const padLon = (b.east - b.west) * BUFFER_PAD;
+  const padded = {
+    ...v,
+    bounds: {
+      north: b.north + padLat,
+      south: b.south - padLat,
+      east: b.east + padLon,
+      west: b.west - padLon,
+    },
+  };
+  const cell = primary.tier === "fine" ? FINE_CELL_NM : MEDIUM_CELL_NM;
+  const wanted = latticeCircles(padded, cell, tileRadius(cell), primary.tier, 64);
+  const have = new Set(primary.circles.map((c) => c.key));
+  return wanted.circles.filter((c) => !have.has(c.key)).slice(0, BUFFER_MAX);
 }
 
 /**

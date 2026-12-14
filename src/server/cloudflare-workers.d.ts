@@ -6,6 +6,9 @@ declare module "cloudflare:workers" {
       put(key: string, value: unknown): Promise<void>;
       /** Several keys in one atomic write (at most 128). */
       put(entries: Record<string, unknown>): Promise<void>;
+      /** Arranges for the object's `alarm()` method to run at this time (ms since the epoch); replaces any alarm set. */
+      setAlarm(time: number | Date): Promise<void>;
+      deleteAlarm(): Promise<void>;
     };
     blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
   }

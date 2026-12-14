@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getAircraftFeed, searchAircraft } from "@/lib/adsb.functions";
 import {
@@ -13,7 +13,15 @@ import {
   type EmergencyMemory,
   type FeedResponse,
 } from "@/lib/aircraft";
-import { planCoverage, wideCircleDue, type Circle } from "@/lib/coverage";
+import { useFlag } from "@/hooks/use-flag";
+import {
+  streamSupported,
+  useFeedStream,
+  type StreamTileCopy,
+  type StreamTileWish,
+} from "@/hooks/use-feed-stream";
+import { planBuffer, planCoverage, wideCircleDue, type Circle } from "@/lib/coverage";
+import { heldAircraft } from "@/lib/feed-delta";
 import { POLL_NORMAL_MS } from "@/lib/local-settings";
 import type { TrailPoint, Viewport } from "@/components/skydeck/map-config";
 
@@ -30,6 +38,12 @@ const CIRCLE_TTL_MS = 5000;
 /** A failed circle may reuse its last good result up to this age. */
 const CIRCLE_STALE_OK_MS = 30_000;
 const MAX_BACKOFF_MS = 60_000;
+/** Prefetch tiles around the view (20i) are fetched on every third poll; a copy this old is still shown. */
+const BUFFER_EVERY = 3;
+/** A pushed tile with no message for this long is treated like a failed poll: its aircraft are dropped. */
+const STREAM_STALE_MS = 45_000;
+/** Pushed tiles arrive a second or so apart; one rebuild per wave keeps the update gaps regular for the delay estimate. */
+const STREAM_COMMIT_MS = 1000;
 
 interface FeedState {
   aircraft: Aircraft[];
@@ -73,9 +87,11 @@ async function refreshCoverage(
   cache: Map<string, CacheEntry>,
   gapMs: number | null,
   pollIndex: number,
-): Promise<FeedState & { ok: boolean; merged: MergedAircraft[] }> {
+  prefetch = false,
+): Promise<RefreshResult> {
   const started = performance.now();
   const plan = planCoverage(vp);
+  const buffer = prefetch ? planBuffer(vp, plan) : [];
   const now = Date.now();
   const lists: Incoming[] = [];
   const sources = new Set<string>();
@@ -85,6 +101,20 @@ async function refreshCoverage(
   let freshest = Infinity;
 
   const todo: Circle[] = [];
+  const bufferTodo: Circle[] = [];
+  const bufferKeys = new Set(buffer.map((c) => c.key));
+  // Prefetch tiles (20i): refreshed rarely, served from their copy in between, and their failures are not shown.
+  for (const c of buffer) {
+    const hit = cache.get(c.key);
+    if (hit && (now - hit.at < CIRCLE_TTL_MS || pollIndex % BUFFER_EVERY !== 0)) {
+      if (now - hit.at < CIRCLE_STALE_OK_MS) {
+        lists.push({ aircraft: aged(hit, now), source: hit.res.source, fresh: false });
+        sources.add(hit.res.source);
+      }
+      continue;
+    }
+    bufferTodo.push(c);
+  }
   plan.circles.forEach((c, index) => {
     const hit = cache.get(c.key);
     const serveCache = () => {
@@ -107,12 +137,14 @@ async function refreshCoverage(
     }
     todo.push(c);
   });
+  todo.push(...bufferTodo);
 
   let next = 0;
   const worker = async (slot: number) => {
     await sleep(slot * STAGGER_MS);
     while (next < todo.length) {
       const c = todo[next++]!;
+      const isBuffer = bufferKeys.has(c.key);
       let res: FeedResponse | null = null;
       let failure = "";
       try {
@@ -122,20 +154,20 @@ async function refreshCoverage(
         failure = err instanceof Error ? err.message : "request failed";
       }
       if (res && !res.error) {
-        if (res.busy) fallbackBusy = true;
-        freshest = Math.min(freshest, res.ageMs ?? 0);
+        if (res.busy && !isBuffer) fallbackBusy = true;
+        if (!isBuffer) freshest = Math.min(freshest, res.ageMs ?? 0);
         cache.set(c.key, { at: Date.now(), res });
         lists.push({ aircraft: res.aircraft, source: res.source, fresh: true });
         sources.add(res.source);
       } else {
-        failed++;
+        if (!isBuffer) failed++;
         const message = res?.error || failure || "request failed";
         if (import.meta.env.DEV) {
           console.info(`[feed] circle ${c.key} failed: ${message}`);
         }
         const old = cache.get(c.key);
         if (old && Date.now() - old.at < CIRCLE_STALE_OK_MS) {
-          freshest = Math.min(freshest, dataAge(old, Date.now()));
+          if (!isBuffer) freshest = Math.min(freshest, dataAge(old, Date.now()));
           lists.push({ aircraft: aged(old, Date.now()), source: old.res.source, fresh: false });
         } else if (res?.aircraft.length) {
           lists.push({ aircraft: res.aircraft, source: res.source, fresh: false });
@@ -147,9 +179,47 @@ async function refreshCoverage(
     Array.from({ length: Math.min(CONCURRENCY, todo.length) }, (_, i) => worker(i)),
   );
 
-  // Merge and de-duplicate by ICAO hex, keeping the whole freshest record.
+  for (const [k, v] of cache) if (Date.now() - v.at > 2 * CIRCLE_STALE_OK_MS) cache.delete(k);
+
+  const result = finishResult({
+    lists,
+    sources,
+    circles: plan.circles.length,
+    failed,
+    fallbackBusy,
+    freshest,
+    partial: plan.partial,
+    now: Date.now(),
+  });
+  const ms = Math.round(performance.now() - started);
+  const gap = gapMs == null ? "n/a" : `${Math.round(gapMs)} ms`;
+  if (import.meta.env.DEV) {
+    console.info(
+      `[feed] refresh: ${todo.length} request(s), ${cached} cached, ${failed} failed, ` +
+        `${plan.circles.length}/${plan.totalNeeded} circle(s), ${ms} ms, gap: ${gap}, source: ${result.source ?? "none"}, ${result.aircraft.length} aircraft`,
+    );
+  }
+  return result;
+}
+
+/** What a refresh (a poll, a pushed update, or a cache-only look) hands to `commit`. */
+export type RefreshResult = FeedState & { ok: boolean; merged: MergedAircraft[] };
+
+interface FinishInput {
+  lists: Incoming[];
+  sources: Set<string>;
+  circles: number;
+  failed: number;
+  fallbackBusy: boolean;
+  freshest: number;
+  partial: boolean;
+  now: number;
+}
+
+/** Merges the tiles' aircraft by ICAO hex (the freshest whole record wins) and works out the notices. */
+function finishResult(i: FinishInput): RefreshResult {
   const byHex = new Map<string, MergedAircraft>();
-  for (const list of lists) {
+  for (const list of i.lists) {
     for (const a of list.aircraft) {
       const stamped = { ...a, source: list.source };
       const prev = byHex.get(a.hex);
@@ -158,32 +228,60 @@ async function refreshCoverage(
       }
     }
   }
-  for (const [k, v] of cache) if (Date.now() - v.at > 2 * CIRCLE_STALE_OK_MS) cache.delete(k);
-
-  const ms = Math.round(performance.now() - started);
-  const source = [...sources].join(", ") || null;
-  const gap = gapMs == null ? "n/a" : `${Math.round(gapMs)} ms`;
-  if (import.meta.env.DEV) {
-    console.info(
-      `[feed] refresh: ${todo.length} request(s), ${cached} cached, ${failed} failed, ` +
-        `${plan.circles.length}/${plan.totalNeeded} circle(s), ${ms} ms, gap: ${gap}, source: ${source ?? "none"}, ${byHex.size} aircraft`,
-    );
-  }
-
   const merged = [...byHex.values()];
-  const notices = resolveFeedNotices({ circles: plan.circles.length, failed, fallbackBusy });
+  const notices = resolveFeedNotices({
+    circles: i.circles,
+    failed: i.failed,
+    fallbackBusy: i.fallbackBusy,
+  });
   return {
     aircraft: merged.map((m) => m.aircraft),
     merged,
-    source,
-    fetchedAt: failed === plan.circles.length ? null : Date.now(),
-    dataAgeMs: Number.isFinite(freshest) ? freshest : 0,
+    source: [...i.sources].join(", ") || null,
+    fetchedAt: i.failed === i.circles ? null : i.now,
+    dataAgeMs: Number.isFinite(i.freshest) ? i.freshest : 0,
     error: notices.error,
     backup: notices.backup,
     areasMissing: notices.areasMissing,
-    partial: plan.partial,
-    ok: failed === 0,
+    partial: i.partial,
+    ok: i.failed === 0,
   };
+}
+
+/**
+ * The aircraft the cache already holds for this view (and its prefetch tiles), with no request. Null when it holds
+ * none. Shown at once when the view moves, so a pan lands on tiles that are already loaded (20i); the poll that
+ * follows replaces it.
+ */
+function fromCache(
+  vp: Viewport,
+  cache: Map<string, CacheEntry>,
+  prefetch: boolean,
+  now: number,
+): RefreshResult | null {
+  const plan = planCoverage(vp);
+  const lists: Incoming[] = [];
+  const sources = new Set<string>();
+  let freshest = Infinity;
+  const circles = prefetch ? [...plan.circles, ...planBuffer(vp, plan)] : plan.circles;
+  circles.forEach((c) => {
+    const hit = cache.get(c.key);
+    if (!hit || now - hit.at >= CIRCLE_STALE_OK_MS) return;
+    freshest = Math.min(freshest, dataAge(hit, now));
+    lists.push({ aircraft: aged(hit, now), source: hit.res.source, fresh: false });
+    sources.add(hit.res.source);
+  });
+  if (!lists.length) return null;
+  return finishResult({
+    lists,
+    sources,
+    circles: plan.circles.length,
+    failed: 0,
+    fallbackBusy: false,
+    freshest,
+    partial: plan.partial,
+    now,
+  });
 }
 
 /**
@@ -218,6 +316,166 @@ export function useAircraftFeed(
   const emergencyRef = useRef<EmergencyMemory>({});
   const loggedEmergencyRef = useRef(new Set<string>());
 
+  // Saved-data mode (a longer poll interval) turns off both prefetch and the pushed stream: they spend data and battery.
+  const frugal = pollMs > POLL_NORMAL_MS;
+  const livePush = useFlag("livepush");
+  const prefetchRef = useRef(false);
+  prefetchRef.current = !frugal;
+
+  /** Turns a refresh into the hook's state. Used by polls, cache-only looks and pushed updates alike. */
+  const commit = useCallback((r: RefreshResult, early = false) => {
+    let aircraft = r.aircraft;
+    if (r.fetchedAt != null) {
+      const observedAt = Date.now();
+      // A look at the cache has no new observations; keep what the emergency memory holds.
+      if (!early) {
+        emergencyRef.current = nextEmergencyMemory(
+          emergencyRef.current,
+          r.merged.map((m) => ({
+            hex: m.aircraft.hex,
+            squawk: m.aircraft.squawk,
+            seenPos: m.aircraft.seenPos,
+            freshlyFetched: m.fresh,
+            observedAt,
+          })),
+        );
+      }
+      for (const m of r.merged) {
+        const a = m.aircraft;
+        if (!a.squawk || !isEmergency(a.squawk)) continue;
+        const key = `${a.hex}:${a.squawk}`;
+        if (loggedEmergencyRef.current.has(key)) continue;
+        loggedEmergencyRef.current.add(key);
+        if (import.meta.env.DEV) {
+          console.info(
+            `[emergency] hex=${a.hex} callsign=${a.callsign ?? ""} squawk=${a.squawk} source=${a.source ?? ""} seenPos=${a.seenPos} at=${new Date(observedAt).toISOString()}`,
+          );
+        }
+      }
+      aircraft = r.merged.map((m) => presentEmergency(m.aircraft, emergencyRef.current));
+    }
+    setState((prev) => ({
+      // Every provider failed: keep the last good aircraft for a while, then clear them.
+      aircraft:
+        r.fetchedAt == null && prev.aircraft.length
+          ? lastGoodUsable(prev.fetchedAt == null ? null : Date.now() - prev.fetchedAt)
+            ? prev.aircraft
+            : []
+          : aircraft,
+      source: r.source ?? prev.source,
+      fetchedAt: r.fetchedAt ?? prev.fetchedAt,
+      dataAgeMs: r.fetchedAt == null ? prev.dataAgeMs : r.dataAgeMs,
+      error: r.error,
+      backup: r.backup,
+      areasMissing: r.areasMissing,
+      partial: r.partial,
+    }));
+  }, []);
+
+  // The tiles to watch on the pushed stream: those in view, then the prefetch tiles around them.
+  const plan = viewport ? planCoverage(viewport) : null;
+  const vpKey = plan ? plan.circles.map((c) => c.key).join("|") : "";
+  const wishKey =
+    viewport && plan
+      ? `${vpKey}#${
+          frugal
+            ? ""
+            : planBuffer(viewport, plan)
+                .map((c) => c.key)
+                .join("|")
+        }`
+      : "";
+  const wishes = useMemo<StreamTileWish[]>(() => {
+    if (!viewport || !plan) return [];
+    return [
+      ...plan.circles.map((c) => ({ ...c, buffer: false })),
+      ...(frugal ? [] : planBuffer(viewport, plan)).map((c) => ({ ...c, buffer: true })),
+    ];
+    // The key says whether the tiles changed; the viewport object changes on every move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wishKey]);
+
+  const commitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const streamTilesRef = useRef<Map<string, StreamTileCopy> | null>(null);
+  /** Builds the aircraft from the pushed tile copies and commits them, at most once per STREAM_COMMIT_MS. */
+  const commitStream = useCallback(() => {
+    commitTimerRef.current = undefined;
+    const vp = vpRef.current;
+    const tiles = streamTilesRef.current;
+    if (!vp || !tiles || !tiles.size) return;
+    const now = Date.now();
+    const p = planCoverage(vp);
+    const lists: Incoming[] = [];
+    const sources = new Set<string>();
+    let failed = 0;
+    let fallbackBusy = false;
+    let freshest = Infinity;
+    const take = (c: Circle, inView: boolean) => {
+      const t = tiles.get(c.key);
+      const usable = !!t && t.loaded && now - t.dataAt < STREAM_STALE_MS;
+      if (!usable || !t) {
+        if (inView) failed++;
+        return;
+      }
+      if (inView) {
+        if (t.failed) failed++;
+        if (t.busy) fallbackBusy = true;
+        freshest = Math.min(freshest, now - t.dataAt + t.ageMs);
+      }
+      lists.push({
+        aircraft: heldAircraft(t.held, now),
+        source: t.source,
+        fresh: t.dirty && !t.failed,
+      });
+      sources.add(t.source);
+    };
+    for (const c of p.circles) take(c, true);
+    if (prefetchRef.current) for (const c of planBuffer(vp, p)) take(c, false);
+    for (const t of tiles.values()) t.dirty = false;
+    if (!lists.length) return;
+    commit(
+      finishResult({
+        lists,
+        sources,
+        circles: p.circles.length,
+        failed,
+        fallbackBusy,
+        freshest,
+        partial: p.partial,
+        now,
+      }),
+    );
+  }, [commit]);
+  const scheduleStreamCommit = useCallback(() => {
+    if (commitTimerRef.current === undefined) {
+      commitTimerRef.current = setTimeout(commitStream, STREAM_COMMIT_MS);
+    }
+  }, [commitStream]);
+  useEffect(() => () => clearTimeout(commitTimerRef.current), []);
+
+  const stream = useFeedStream(
+    wishes,
+    livePush && !frugal && streamSupported() && !!viewport,
+    scheduleStreamCommit,
+  );
+  streamTilesRef.current = stream.tilesRef.current;
+  // True once the stream has delivered: from then on a reconnect (a pan changes the tiles) does not start polling.
+  const everLiveRef = useRef(false);
+  const streamStatusRef = stream.statusRef;
+  /** The poll loop stays idle while the stream is serving the page. */
+  const streamServingRef = useRef<() => boolean>(() => false);
+  streamServingRef.current = () =>
+    streamStatusRef.current === "live" ||
+    (streamStatusRef.current === "connecting" && everLiveRef.current);
+  useEffect(() => {
+    if (stream.status === "live") everLiveRef.current = true;
+    else if (stream.status === "failed" || stream.status === "off") {
+      everLiveRef.current = false;
+      // The stream stopped serving: poll right away instead of waiting out the interval.
+      wakeRef.current?.();
+    }
+  }, [stream.status]);
+
   // One refresh at a time. A successful next start is aimed at POLL_MS after the previous start.
   useEffect(() => {
     let cancelled = false;
@@ -229,62 +487,32 @@ export function useAircraftFeed(
         const vp = vpRef.current;
         let didRefresh = false;
         let elapsed = 0;
-        if (vp && !document.hidden) {
+        if (vp && !document.hidden && !streamServingRef.current()) {
           const startedAt = performance.now();
           const gapMs = lastStart ? startedAt - lastStart : null;
           lastStart = startedAt;
+          const wasDirty = dirtyRef.current;
           dirtyRef.current = false;
           didRefresh = true;
           setIsFetching(true);
-          const r = await refreshCoverage(vp, cacheRef.current, gapMs, pollIndex);
+          // A view that moved shows what the cache already holds before the requests come back (20i).
+          if (wasDirty && prefetchRef.current) {
+            const early = fromCache(vp, cacheRef.current, true, Date.now());
+            if (early) commit(early, true);
+          }
+          const r = await refreshCoverage(
+            vp,
+            cacheRef.current,
+            gapMs,
+            pollIndex,
+            prefetchRef.current,
+          );
           pollIndex += 1;
           elapsed = performance.now() - startedAt;
           if (cancelled) break;
           setIsFetching(false);
           failuresRef.current = r.ok ? 0 : failuresRef.current + 1;
-          let aircraft = r.aircraft;
-          if (r.fetchedAt != null) {
-            const observedAt = Date.now();
-            emergencyRef.current = nextEmergencyMemory(
-              emergencyRef.current,
-              r.merged.map((m) => ({
-                hex: m.aircraft.hex,
-                squawk: m.aircraft.squawk,
-                seenPos: m.aircraft.seenPos,
-                freshlyFetched: m.fresh,
-                observedAt,
-              })),
-            );
-            for (const m of r.merged) {
-              const a = m.aircraft;
-              if (!a.squawk || !isEmergency(a.squawk)) continue;
-              const key = `${a.hex}:${a.squawk}`;
-              if (loggedEmergencyRef.current.has(key)) continue;
-              loggedEmergencyRef.current.add(key);
-              if (import.meta.env.DEV) {
-                console.info(
-                  `[emergency] hex=${a.hex} callsign=${a.callsign ?? ""} squawk=${a.squawk} source=${a.source ?? ""} seenPos=${a.seenPos} at=${new Date(observedAt).toISOString()}`,
-                );
-              }
-            }
-            aircraft = r.merged.map((m) => presentEmergency(m.aircraft, emergencyRef.current));
-          }
-          setState((prev) => ({
-            // Every provider failed: keep the last good aircraft for a while, then clear them.
-            aircraft:
-              r.fetchedAt == null && prev.aircraft.length
-                ? lastGoodUsable(prev.fetchedAt == null ? null : Date.now() - prev.fetchedAt)
-                  ? prev.aircraft
-                  : []
-                : aircraft,
-            source: r.source ?? prev.source,
-            fetchedAt: r.fetchedAt ?? prev.fetchedAt,
-            dataAgeMs: r.fetchedAt == null ? prev.dataAgeMs : r.dataAgeMs,
-            error: r.error,
-            backup: r.backup,
-            areasMissing: r.areasMissing,
-            partial: r.partial,
-          }));
+          commit(r);
           if (dirtyRef.current && failuresRef.current === 0) continue;
         }
         const f = failuresRef.current;
@@ -309,7 +537,7 @@ export function useAircraftFeed(
       clearTimeout(timer);
       wakeRef.current?.();
     };
-  }, []);
+  }, [commit]);
 
   // The check above only runs when a poll finishes, and during an outage polls back off to a minute, so the last
   // good aircraft would stay up to a minute past their limit. A once-a-second check clears them on time.
@@ -329,16 +557,13 @@ export function useAircraftFeed(
   }, []);
 
   // A new viewport refreshes right away (unless we're backing off a busy provider).
-  const vpKey = viewport
-    ? planCoverage(viewport)
-        .circles.map((c) => c.key)
-        .join("|")
-    : "";
   useEffect(() => {
     if (!vpKey) return;
     dirtyRef.current = true;
+    // Pushed tiles already held (the prefetch ring) cover the new view at once; the stream adds the rest.
+    if (streamServingRef.current()) commitStream();
     if (failuresRef.current === 0) wakeRef.current?.();
-  }, [vpKey]);
+  }, [vpKey, commitStream]);
 
   const hasFeed = state.fetchedAt != null;
   const inFeed = !!selectedHex && state.aircraft.some((a) => a.hex === selectedHex);

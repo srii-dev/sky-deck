@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 import type { FeedResponse } from "../lib/aircraft";
 import { loadFeedCached, quotaSnapshot, restoreQuota } from "../lib/adsb-sources";
+import { FeedStreamHub, parseStreamTiles } from "../lib/feed-stream";
 import type { QuotaState } from "../lib/quota-guard";
 
 /*
@@ -10,9 +11,23 @@ import type { QuotaState } from "../lib/quota-guard";
  * for every visitor and every Worker instance, instead of one copy per isolate. Workers reach it through
  * `loadFeedShared` (src/lib/feed-hub.server.ts). Exported from the Worker entry by src/server/exports.cloudflare.ts.
  * The quota counter is saved to the object's storage, so it survives the object being unloaded.
+ * The same object also pushes the feed (20e, 20f): `fetch` answers GET /stream with a server-sent event stream
+ * (src/lib/feed-stream.ts) and refreshes each watched tile once per tick through `load`, for every open stream.
+ * Streams and their state live in memory only; nothing about them is stored.
  */
 export class FeedHub extends DurableObject {
   private savedCount = -1;
+  // Each tick of the push hub is an alarm: a fresh invocation with its own subrequest and CPU allowance, which a loop
+  // inside the stream's own request would use up (the Free plan allows 50 outside requests per invocation).
+  private readonly stream = new FeedStreamHub({
+    load: (lat, lon, r) => this.load(lat, lon, r),
+    schedule: (ms) => {
+      void this.ctx.storage.setAlarm(Date.now() + ms).catch(() => undefined);
+    },
+    unschedule: () => {
+      void this.ctx.storage.deleteAlarm().catch(() => undefined);
+    },
+  });
 
   constructor(ctx: ConstructorParameters<typeof DurableObject>[0], env: unknown) {
     super(ctx, env);
@@ -31,5 +46,20 @@ export class FeedHub extends DurableObject {
       await this.ctx.storage.put("quota", state);
     }
     return result;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname !== "/stream") return new Response(null, { status: 404 });
+    const tiles = parseStreamTiles(url.searchParams);
+    if (!tiles) return new Response(null, { status: 400 });
+    return (
+      this.stream.open(tiles, request.signal) ??
+      new Response(null, { status: 503, headers: { "Retry-After": "30" } })
+    );
+  }
+
+  async alarm(): Promise<void> {
+    await this.stream.tick();
   }
 }

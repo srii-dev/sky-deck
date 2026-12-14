@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUFFER_MAX,
   haversineNm,
   MAX_CIRCLES,
+  planBuffer,
   planCoverage,
   SOURCE_MAX_RADIUS_NM,
   wideCircleDue,
@@ -215,5 +217,60 @@ describe("wide-view fetch alternation", () => {
 
   it("requests a far circle that has never been cached", () => {
     expect(wideCircleDue(4, false, 1)).toBe(true);
+  });
+});
+
+describe("prefetch ring (planBuffer)", () => {
+  const fineView = {
+    lat: 40.7,
+    lon: -74,
+    radiusNm: 25,
+    bounds: { north: 41.0, south: 40.4, east: -73.6, west: -74.4 },
+  };
+
+  it("gives nearby tiles on the same lattice that the view itself does not need", () => {
+    const plan = planCoverage(fineView);
+    const ring = planBuffer(fineView, plan);
+    expect(plan.tier).toBe("fine");
+    expect(ring.length).toBeGreaterThan(0);
+    expect(ring.length).toBeLessThanOrEqual(BUFFER_MAX);
+    const inView = new Set(plan.circles.map((c) => c.key));
+    for (const c of ring) {
+      expect(inView.has(c.key)).toBe(false);
+      expect(c.radiusNm).toBe(plan.circles[0]!.radiusNm);
+    }
+    expect(new Set(ring.map((c) => c.key)).size).toBe(ring.length);
+  });
+
+  it("is nearest first", () => {
+    const ring = planBuffer(fineView, planCoverage(fineView));
+    const d = ring.map((c) => haversineNm(fineView.lat, fineView.lon, c.lat, c.lon));
+    expect([...d].sort((a, b) => a - b)).toEqual(d);
+  });
+
+  it("has nothing for views without bounds, single circles and wide views", () => {
+    const noBounds = { lat: 40.7, lon: -74, radiusNm: 25 };
+    expect(planBuffer(noBounds, planCoverage(noBounds))).toEqual([]);
+    const single = {
+      lat: 40.7,
+      lon: -74,
+      radiusNm: 130,
+      bounds: { north: 42.2, south: 39.2, east: -72, west: -76 },
+    };
+    expect(planBuffer(single, planCoverage(single))).toEqual([]);
+    const wide = {
+      lat: 40,
+      lon: -95,
+      radiusNm: 1200,
+      bounds: { north: 50, south: 30, east: -75, west: -115 },
+    };
+    expect(planBuffer(wide, planCoverage(wide))).toEqual([]);
+  });
+
+  it("stays within one request's worth of tiles together with the view's", () => {
+    const ring = planBuffer(fineView, planCoverage(fineView));
+    expect(planCoverage(fineView).circles.length + ring.length).toBeLessThanOrEqual(
+      MAX_CIRCLES + BUFFER_MAX,
+    );
   });
 });
