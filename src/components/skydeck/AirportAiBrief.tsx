@@ -76,9 +76,7 @@ export function AirportAiBrief({
       <p role="status" className="text-xs text-muted-foreground empty:hidden">
         {state.status === "loading" ? "Writing a description…" : ""}
         {state.status === "failed" ? state.error : ""}
-        {state.status !== "done" && !ready && state.status !== "loading"
-          ? " Waiting for the aircraft on the map…"
-          : ""}
+        {state.status === "idle" && !ready ? " Waiting for the aircraft on the map…" : ""}
       </p>
     </div>
   );

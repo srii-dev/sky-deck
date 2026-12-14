@@ -6,7 +6,11 @@ import { usePanelFocus } from "@/hooks/use-panel-focus";
 import type { RadarControls } from "@/hooks/use-weather-layers";
 import { SEARCH_INPUT_ID } from "@/lib/shortcuts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  document.body.replaceChildren(); // the inputs and buttons the focus tests add by hand
+});
 
 const radar = (over: Partial<RadarControls>): RadarControls => ({
   frames: [],
@@ -62,8 +66,6 @@ describe("usePanelFocus", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     unmount();
     expect(document.activeElement).toBe(input);
-    input.remove();
-    vi.restoreAllMocks();
   });
 
   it("does not bring focus (and a phone's keyboard) back when the panel was closed by a tap", () => {
@@ -78,8 +80,6 @@ describe("usePanelFocus", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "inside" }));
     unmount();
     expect(document.activeElement).toBe(document.body);
-    input.remove();
-    vi.restoreAllMocks();
   });
 
   it("does not move focus into a panel that is hidden", () => {
@@ -89,7 +89,6 @@ describe("usePanelFocus", () => {
     input.focus();
     render(<Panel />);
     expect(document.activeElement).toBe(input);
-    input.remove();
   });
 
   it("leaves focus alone when the panel opens from anywhere else", () => {
@@ -98,7 +97,6 @@ describe("usePanelFocus", () => {
     other.focus();
     render(<Panel />);
     expect(document.activeElement).toBe(other);
-    other.remove();
   });
 
   it("does not steal focus back when focus has moved on before the panel closes", () => {
@@ -111,7 +109,5 @@ describe("usePanelFocus", () => {
     elsewhere.focus();
     unmount();
     expect(document.activeElement).toBe(elsewhere);
-    opener.remove();
-    elsewhere.remove();
   });
 });

@@ -1209,6 +1209,11 @@ function SkyDeck() {
         />
       )}
 
+      {/* Always in the page, so a screen reader announces the weather and airspace notices when they appear. */}
+      <div role="status" className="sr-only">
+        {[weatherNotice, airspaceNotice].filter(Boolean).join(" ")}
+      </div>
+
       {(radarOn ||
         weatherEntry ||
         weatherNotice ||
@@ -1221,21 +1226,17 @@ function SkyDeck() {
           className={`pointer-events-none absolute inset-x-0 bottom-[max(5.5rem,env(safe-area-inset-bottom))] z-20 flex-col items-center gap-2 pl-14 pr-3 md:bottom-3 md:pl-[13.5rem] md:pr-16 lg:px-3 ${kiosk ? "hidden" : (selected || airport) && !replay.source ? "hidden xl:flex" : "flex"}`}
         >
           {weatherNotice && (
-            <div
-              role="status"
-              className="glass-panel pointer-events-auto flex items-center gap-2 rounded-md px-3 py-1.5 text-xs text-muted-foreground"
-            >
+            <div className="glass-panel pointer-events-auto flex items-center gap-2 rounded-md px-3 py-1.5 text-xs text-muted-foreground">
               <span>{weatherNotice}</span>
-              <Button size="sm" variant="outline" onClick={weather.retryFailed}>
-                Try again
-              </Button>
+              {weather.canRetry && (
+                <Button size="sm" variant="outline" onClick={weather.retryFailed}>
+                  Try again
+                </Button>
+              )}
             </div>
           )}
           {airspaceNotice && (
-            <div
-              role="status"
-              className="glass-panel pointer-events-auto flex items-center gap-2 rounded-md px-3 py-1.5 text-xs text-muted-foreground"
-            >
+            <div className="glass-panel pointer-events-auto flex items-center gap-2 rounded-md px-3 py-1.5 text-xs text-muted-foreground">
               <span>{airspaceNotice}</span>
               {airspace.failed && !airspace.tooWide && (
                 <Button size="sm" variant="outline" onClick={airspace.retry}>
