@@ -10,7 +10,12 @@ import {
   serializeMatching,
   type PushCheckReport,
 } from "../lib/push-alerts";
-import { deletePushSubscription, loadPushData } from "../lib/push-store.server";
+import {
+  cleanupPushData,
+  deletePushSubscription,
+  loadPushData,
+  type PushCleanupReport,
+} from "../lib/push-store.server";
 import { requireConfig } from "../lib/server-config.server";
 import { buildPushRequest, type VapidCache } from "../lib/web-push";
 import type { RuleState } from "../lib/alert-rules";
@@ -21,7 +26,8 @@ import type { RuleState } from "../lib/alert-rules";
  * (src/server/push-cron.ts) calls `check()` every two minutes. Aircraft come from the shared FeedHub, so the check
  * spends the same cache and request budget as the map. The cooldowns (rule and aircraft code, time) and which
  * aircraft matched each rule at the last check are saved to storage, because the object is usually evicted between
- * two cron runs. Nothing runs until the VAPID keys and the service role key are set. Exported from the Worker entry by exports.cloudflare.ts.
+ * two cron runs. A second, nightly cron trigger calls `cleanup()`, which removes browsers and rules the check could never
+ * use (see cleanupPushData). Nothing runs until the VAPID keys and the service role key are set. Exported from the Worker entry by exports.cloudflare.ts.
  */
 
 const SEND_TIMEOUT_MS = 10_000;
@@ -34,6 +40,7 @@ interface FeedHubNamespace {
 export class PushHub extends DurableObject<Record<string, unknown>> {
   private state: RuleState = { matching: new Map(), lastAlert: new Map() };
   private running = false;
+  private cleaning = false;
   private vapidCache: VapidCache = new Map();
 
   constructor(ctx: ConstructorParameters<typeof DurableObject>[0], env: Record<string, unknown>) {
@@ -61,6 +68,26 @@ export class PushHub extends DurableObject<Record<string, unknown>> {
       out[name] = typeof v === "string" ? v : process.env[name];
     }
     return out;
+  }
+
+  /** The nightly tidy of data the check cannot use. Counts only; never throws for a missing setting. */
+  async cleanup(): Promise<PushCleanupReport | "not-configured" | "busy"> {
+    if (this.cleaning) return "busy";
+    const env = this.read();
+    const serviceKey = (env["SUPABASE_SERVICE_ROLE_KEY"] ?? "").trim();
+    let supabase: ReturnType<typeof requireConfig<"supabase">>;
+    try {
+      supabase = requireConfig("supabase", env);
+    } catch {
+      return "not-configured";
+    }
+    if (!serviceKey) return "not-configured";
+    this.cleaning = true;
+    try {
+      return await cleanupPushData({ url: supabase.SUPABASE_URL, serviceKey }, Date.now());
+    } finally {
+      this.cleaning = false;
+    }
   }
 
   async check(): Promise<PushCheckReport | "not-configured" | "busy"> {

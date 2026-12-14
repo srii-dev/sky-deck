@@ -8,7 +8,7 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { nitro } from "nitro/vite";
 import react from "@vitejs/plugin-react";
 import { KEEPALIVE_CRON } from "./src/lib/supabase-keepalive.server";
-import { PUSH_CRON } from "./src/server/push-cron";
+import { PUSH_CLEANUP_CRON, PUSH_CRON } from "./src/server/push-cron";
 
 export default defineConfig(({ command, mode }) => {
   // Every VITE_ variable is also defined for server code, where Vite does not fill import.meta.env itself.
@@ -128,10 +128,10 @@ export default defineConfig(({ command, mode }) => {
                     { tag: "v2", new_sqlite_classes: ["AiHub"] },
                     { tag: "v3", new_sqlite_classes: ["PushHub"] },
                   ],
-                  // Daily Supabase keep-alive (src/server/keepalive.plugin.ts) and the closed-page alert check every two
-                  // minutes (src/server/push-cron.ts; it does nothing until the VAPID keys and the service role key are
-                  // set). The Free plan allows 5 cron triggers.
-                  triggers: { crons: [KEEPALIVE_CRON, PUSH_CRON] },
+                  // Daily Supabase keep-alive (src/server/keepalive.plugin.ts), the closed-page alert check every two
+                  // minutes and its nightly cleanup (src/server/push-cron.ts; both do nothing until the VAPID keys and
+                  // the service role key are set). The Free plan allows 5 cron triggers.
+                  triggers: { crons: [KEEPALIVE_CRON, PUSH_CRON, PUSH_CLEANUP_CRON] },
                   ...(process.env["SKYDECK_AI_BINDING"] === "off" ? {} : { ai: { binding: "AI" } }),
                 },
               },

@@ -56,7 +56,7 @@ AI (ACARS panel descriptions): the build adds a Workers AI binding named `AI` to
 
 Supabase keep-alive: the build adds a second, daily cron trigger (`17 4 * * *`, 04:17 UTC) to the Worker. It reads one row of `profiles` as the anonymous role (row-level security returns none) so the free Supabase project is not paused after a week without activity. It uses `SUPABASE_URL` and `SUPABASE_ANON_KEY` above and nothing else; without them it logs "not configured, skipped". Check it in the Cloudflare dashboard (Workers, skydeck, Settings, Trigger events) and in the logs (`[keepalive] supabase ok (200)`). Locally: `bun run preview:worker -- --test-scheduled`, then open `http://127.0.0.1:4174/cdn-cgi/handler/scheduled?cron=17+4+*+*+*`.
 
-Cron triggers: the Worker now has two (`17 4 * * *` and `*/2 * * * *`, both declared in `vite.config.ts`). The Workers Free plan allows 5 per account, so 3 are left for any other Worker on the account. A deploy replaces the list; the dashboard (Workers, skydeck, Settings, Trigger events) shows both.
+Cron triggers: the Worker now has three (`17 4 * * *`, `*/2 * * * *` and the nightly push cleanup `43 3 * * *`, all declared in `vite.config.ts`). The Workers Free plan allows 5 per account, so 2 are left for any other Worker on the account. A deploy replaces the list; the dashboard (Workers, skydeck, Settings, Trigger events) shows all three. The nightly cleanup needs no setting of its own: it runs only once the VAPID private key is set, removes saved browsers that are built wrongly and rules of people with no usable browser (only rules older than a day), and logs `[push-cleanup]` with counts only.
 
 ## Closed-page alerts: switch-on checklist
 
