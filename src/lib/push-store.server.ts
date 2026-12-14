@@ -1,10 +1,11 @@
 import type { PushRuleRow, PushSubscriptionRow } from "./push-alerts";
+import { isValidSubscription } from "./web-push";
 
 /*
  * Database access for the scheduled push check (Phase 10f), over Supabase's REST API with the service role key.
  * That key bypasses row-level security, so it is used only here, on the server, inside the PushHub object, and is
  * never logged or sent to a browser. Each call is one outside request; the check spends at most three of them on
- * reads and a few on deleting subscriptions a push service said are gone.
+ * reads and a few on deleting subscriptions a push service said are gone. The nightly cleanup (below) uses a handful more.
  */
 
 export interface PushStoreConfig {
@@ -65,4 +66,94 @@ export async function deletePushSubscription(
     signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`push store delete failed (${res.status})`);
+}
+
+// ---------- nightly cleanup ----------
+
+/** Rules newer than this are never removed as orphans: their owner may be mid-way through switching alerts on. */
+export const ORPHAN_RULE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+/** Most outside requests the cleanup spends on deleting, so one night stays well inside the free plan's 50. */
+export const CLEANUP_MAX_DELETES = 20;
+/** Users whose rules one delete request removes. */
+const ORPHAN_USERS_PER_REQUEST = 20;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PushCleanupReport {
+  /** Saved browsers whose address or keys fail the checks the scheduled send applies (they could never be pushed to). */
+  invalidSubscriptions: number;
+  /** Users who have switched rules on but have no usable browser; their old rules were removed. */
+  orphanUsers: number;
+  /** True when the table was too large to read in full, so nothing was judged. */
+  skipped: boolean;
+}
+
+/**
+ * Nightly tidy of what the two-minute check cannot use: browsers that fail validation, and rules of people with no
+ * usable browser left (for example after the push service reported their last browser gone). Both are skipped by
+ * every check and only crowd the row limit. Nothing here removes a working subscription: a browser that merely fails
+ * to receive is left alone (an outage or a wrong VAPID key looks the same as a dead browser, and a wrong guess
+ * would silently switch off a person's alerts). Removed rules come back when the person switches alerts on again,
+ * because the page copies its own rules up then (push-client.ts syncPushRules). Counts only in the report.
+ */
+export async function cleanupPushData(
+  c: PushStoreConfig,
+  now: number,
+  f: Fetch = fetch,
+): Promise<PushCleanupReport> {
+  const report: PushCleanupReport = { invalidSubscriptions: 0, orphanUsers: 0, skipped: false };
+  const subs = await getRows<PushSubscriptionRow>(
+    c,
+    `push_subscriptions?select=user_id,endpoint,p256dh,auth&order=created_at.asc&limit=${ROW_LIMIT}`,
+    f,
+  );
+  // At the row limit the list may be partial, and a user missing from it would look like an orphan.
+  if (subs.length >= ROW_LIMIT) return { ...report, skipped: true };
+
+  const usable = new Set<string>();
+  const invalid: PushSubscriptionRow[] = [];
+  for (const s of subs) {
+    if (typeof s.user_id === "string" && isValidSubscription(s)) usable.add(s.user_id);
+    else invalid.push(s);
+  }
+  let deletes = 0;
+  for (const s of invalid) {
+    if (deletes >= CLEANUP_MAX_DELETES) break;
+    if (typeof s.user_id !== "string" || typeof s.endpoint !== "string") continue;
+    deletes += 1;
+    await deletePushSubscription(c, s.user_id, s.endpoint, f);
+    report.invalidSubscriptions += 1;
+  }
+
+  const cutoff = new Date(now - ORPHAN_RULE_MIN_AGE_MS).toISOString();
+  const old = new URLSearchParams({
+    select: "user_id",
+    updated_at: `lt.${cutoff}`,
+    limit: String(ROW_LIMIT),
+  });
+  const rules = await getRows<Pick<PushRuleRow, "user_id">>(c, `push_rules?${old.toString()}`, f);
+  const orphans = [
+    ...new Set(
+      rules.map((r) => r.user_id).filter((u): u is string => typeof u === "string" && UUID.test(u)),
+    ),
+  ].filter((u) => !usable.has(u));
+  for (
+    let i = 0;
+    i < orphans.length && deletes < CLEANUP_MAX_DELETES;
+    i += ORPHAN_USERS_PER_REQUEST
+  ) {
+    const batch = orphans.slice(i, i + ORPHAN_USERS_PER_REQUEST);
+    const q = new URLSearchParams({
+      user_id: `in.(${batch.join(",")})`,
+      updated_at: `lt.${cutoff}`,
+    });
+    deletes += 1;
+    const res = await f(`${c.url.replace(/\/$/, "")}/rest/v1/push_rules?${q.toString()}`, {
+      method: "DELETE",
+      headers: headers(c),
+      signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`push store delete failed (${res.status})`);
+    report.orphanUsers += batch.length;
+  }
+  return report;
 }

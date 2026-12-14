@@ -159,3 +159,28 @@ describe("PushHub", () => {
     expect(await h.check()).toMatchObject({ rules: 1 });
   });
 });
+
+describe("PushHub nightly cleanup", () => {
+  it.each(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"])(
+    "does nothing without %s",
+    async (name) => {
+      expect(await (await hub(fakeCtx(), { [name]: "" })).cleanup()).toBe("not-configured");
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("reads the saved browsers and rules, and leaves a working setup alone", async () => {
+    const h = await hub();
+    expect(await h.cleanup()).toEqual({ invalidSubscriptions: 0, orphanUsers: 0, skipped: false });
+    expect(calls.some((c) => c.init.method === "DELETE")).toBe(false);
+    expect(pushes()).toEqual([]);
+  });
+
+  it("answers busy for an overlapping run and leaves the check unaffected", async () => {
+    const h = await hub();
+    const first = h.cleanup();
+    expect(await h.cleanup()).toBe("busy");
+    await first;
+    expect(await h.check()).toMatchObject({ rules: 1 });
+  });
+});
