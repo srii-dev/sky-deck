@@ -313,9 +313,8 @@ function Inspector() {
         </div>
 
         <p className="text-[11px] leading-snug text-muted-foreground">
-          Educational tool. Not decoded: Gillham-coded altitude, GNSS height, aircraft status and
-          target state messages, the meaning of accuracy and integrity codes, Comm-B and ACAS
-          contents. Not for operational or safety use.
+          Educational tool. Not decoded: target state messages, ACAS advisories in aircraft status,
+          Comm-B and ACAS contents. Not for operational or safety use.
         </p>
       </main>
       <SiteFooter />
