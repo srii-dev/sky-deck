@@ -89,6 +89,22 @@ describe("currentSubscription", () => {
     env.getSubscription.mockResolvedValue(fakeSub());
     expect(await currentSubscription()).toEqual(KEYS);
   });
+
+  it("reads a subscription made with another VAPID key as none when the current key is given", async () => {
+    env = installPush();
+    const old = Object.assign(fakeSub(), {
+      options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(old);
+    expect(await currentSubscription("AQID")).toBeNull();
+    // Without a key (disable) the old subscription is still found, so its row can be deleted.
+    expect(await currentSubscription()).toEqual(KEYS);
+    const same = Object.assign(fakeSub(), {
+      options: { applicationServerKey: Uint8Array.from([1, 2, 3]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(same);
+    expect(await currentSubscription("AQID")).toEqual(KEYS);
+  });
 });
 
 describe("subscribeBrowser", () => {

@@ -83,7 +83,7 @@ describe("ruler", () => {
         ],
         "aviation",
       ),
-    ).toBe("60.0 nm · 000° N");
+    ).toBe("60.0 nm · 360° N");
     expect(
       rulerSummary(
         [
