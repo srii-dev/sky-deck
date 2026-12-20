@@ -172,24 +172,30 @@ const msg = (id: number, text: string): AcarsAiInput => ({
 });
 
 describe("headline cache (sharing rule of review finding 5)", () => {
-  const counter = () =>
-    vi.fn(async ({ prompt }: { prompt: string }) => {
+  // Every call answers with its own number, so a reused headline can be told from a fresh one.
+  const counter = () => {
+    let call = 0;
+    return vi.fn(async ({ prompt }: { prompt: string }) => {
+      call += 1;
       const n = (prompt.match(/^\[\d+\]/gm) ?? []).length;
       return {
-        text: JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: i + 1, brief: "B" + i }))),
+        text: JSON.stringify(
+          Array.from({ length: n }, (_, i) => ({ id: i + 1, brief: `C${call}-${i}` })),
+        ),
         provider: "gemini" as const,
       };
     });
+  };
 
   it("shares a headline per message only when the message went to the model alone", async () => {
     const cache = createMemoryAiCache(3600_000);
     const generate = counter();
     const ai = { generate };
     const first = await describeBriefs(ai, cache, [msg(1, "ALPHA")], () => NOW);
-    expect(first.briefs).toEqual({ 1: "B0" });
+    expect(first.briefs).toEqual({ 1: "C1-0" });
     // A later batch that contains ALPHA gets it from the cache, and only sends the new message.
     const second = await describeBriefs(ai, cache, [msg(1, "ALPHA"), msg(3, "THREE")], () => NOW);
-    expect(second.briefs).toEqual({ 1: "B0", 3: "B0" });
+    expect(second.briefs).toEqual({ 1: "C1-0", 3: "C2-0" });
     expect(generate).toHaveBeenCalledTimes(2);
     expect(generate.mock.calls[1]![0].prompt).not.toContain("ALPHA");
     // Same id with different text is a different message.
@@ -203,12 +209,12 @@ describe("headline cache (sharing rule of review finding 5)", () => {
     const ai = { generate };
     const batch = [msg(1, "ALPHA"), msg(2, "TWO")];
     expect((await describeBriefs(ai, cache, batch, () => NOW)).briefs).toEqual({
-      1: "B0",
-      2: "B1",
+      1: "C1-0",
+      2: "C1-1",
     });
     // The same batch again: no model call.
     const again = await describeBriefs(ai, cache, batch, () => NOW);
-    expect(again.briefs).toEqual({ 1: "B0", 2: "B1" });
+    expect(again.briefs).toEqual({ 1: "C1-0", 2: "C1-1" });
     expect(generate).toHaveBeenCalledTimes(1);
     // Another visitor sends the real message with a different crafted one: nothing is reused, so a crafted
     // message cannot plant a headline for the real one.
@@ -220,7 +226,8 @@ describe("headline cache (sharing rule of review finding 5)", () => {
     );
     expect(generate).toHaveBeenCalledTimes(2);
     expect(generate.mock.calls[1]![0].prompt).toContain("ALPHA");
-    expect(other.briefs[1]).toBe("B0");
+    // A fresh answer (call 2), not the headline the first batch got.
+    expect(other.briefs[1]).toBe("C2-0");
     // And the message is still not cached on its own, so it is asked for again when alone.
     await describeBriefs(ai, cache, [msg(1, "ALPHA")], () => NOW);
     expect(generate).toHaveBeenCalledTimes(3);

@@ -168,7 +168,9 @@ function parseSavedBatch(text: string): Record<string, string> | null {
   try {
     const v: unknown = JSON.parse(text);
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-    return v as Record<string, string>;
+    const out: Record<string, string> = {};
+    for (const [k, t] of Object.entries(v)) if (typeof t === "string") out[k] = t;
+    return out;
   } catch {
     return null;
   }
