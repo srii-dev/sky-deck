@@ -260,6 +260,8 @@ describe("altitudeColor", () => {
   });
   it("keeps its colours distinct from the emergency colour", () => {
     expect(ALTITUDE_STOPS.map(([, c]) => c)).not.toContain(EMERGENCY_COLOR);
+  });
+});
 
 describe("squawkMeaning", () => {
   it("names the emergency codes and the common VFR and no-code squawks", () => {
