@@ -4,6 +4,10 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Fixed
+
+- The map view remembered in this browser is checked field by field before it reaches MapLibre (a wrong type or out-of-range number used to be passed on and could stop the map from loading), and a longitude saved past the date line is wrapped instead of dropped.
+
 ### Added
 
 - Live push and prefetch (Phase 20e, 20f, 20i): the map now gets its aircraft over one server-sent event stream (`/api/feed-stream`) instead of one request per tile every 7 s. The `FeedHub` object refreshes each watched tile once for everyone, on a Durable Object alarm every 5.5 s, and sends the full tile once, then only the aircraft with a new report in a compact array form. Polling stays as the fallback and takes over at once if the stream fails; saved-data mode keeps polling. `FEED_PUSH=off` or the `-livepush` flag turn it off. For zoomed-in views up to three tiles just outside the view are loaded too (refreshed a third as often), and a pan shows the aircraft already held for the new tiles before any request returns. No new Durable Object class or migration tag.
