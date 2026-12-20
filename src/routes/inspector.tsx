@@ -59,7 +59,11 @@ function messageRows(m: AdsbMessage, pos: ResolvedPosition | null): Row[] {
         [
           "Altitude",
           m.altitudeFt != null
-            ? `${m.altitudeFt.toLocaleString("en-US")} ft (barometric)`
+            ? `${m.altitudeFt.toLocaleString("en-US")} ft (${
+                m.altitudeSource === "GNSS height"
+                  ? `GNSS height above the ellipsoid, ${m.heightM} m`
+                  : "barometric"
+              })`
             : (m.altitudeNote ?? "—"),
         ],
         ["CPR frame", m.cprOdd ? "odd" : "even"],
@@ -131,7 +135,14 @@ function messageRows(m: AdsbMessage, pos: ResolvedPosition | null): Row[] {
         ],
         ["ADS-B version", m.version != null ? String(m.version) : "Reserved value"],
         ["NIC supplement A", String(m.nicSupplementA)],
-        ["NACp / SIL (raw)", `${m.nacpRaw} / ${m.silRaw} (meaning not decoded)`],
+        ["NACp", `${m.nacpRaw}: ${m.nacpMeaning}`],
+        ["SIL", `${m.silRaw}: ${m.silMeaning}`],
+      ];
+    case "aircraft-status":
+      return [
+        ["Message", "Aircraft status, emergency / priority (type code 28)"],
+        ["Emergency state", `${m.emergencyState}: ${m.emergencyLabel}`],
+        ["Squawk", m.squawk],
       ];
     case "other":
       return [["Message", `Type code ${m.typeCode}: ${m.name}`]];
@@ -302,9 +313,8 @@ function Inspector() {
         </div>
 
         <p className="text-[11px] leading-snug text-muted-foreground">
-          Educational tool. Not decoded: Gillham-coded altitude, GNSS height, aircraft status and
-          target state messages, the meaning of accuracy and integrity codes, Comm-B and ACAS
-          contents. Not for operational or safety use.
+          Educational tool. Not decoded: target state messages, ACAS advisories in aircraft status,
+          Comm-B and ACAS contents. Not for operational or safety use.
         </p>
       </main>
       <SiteFooter />

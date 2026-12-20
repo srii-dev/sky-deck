@@ -17,6 +17,7 @@ import {
   EMERGENCY_SQUAWKS,
   flightStatus,
   isEmergency,
+  squawkMeaning,
   type Aircraft,
 } from "@/lib/aircraft";
 import { airlineName } from "@/lib/airlines";
@@ -115,6 +116,8 @@ export function AircraftPanel(props: Props) {
   usePanelFocus("Aircraft details");
   const status = flightStatus(a);
   const emg = isEmergency(a.squawk);
+  // The emergency codes have their own banner; only the common ordinary codes get a note in the cell.
+  const squawkNote = emg ? null : squawkMeaning(a.squawk);
   const code = airlineCode(a.callsign);
   const operator = a.operator ?? airlineName(code);
   const bounds = glideRatioBounds(a.kind);
@@ -293,6 +296,7 @@ export function AircraftPanel(props: Props) {
           <span className={cn(emg && "text-destructive-text")}>
             {a.reportedSquawk ?? a.squawk ?? "—"}
           </span>
+          {squawkNote && <span className="text-muted-foreground"> · {squawkNote}</span>}
         </Cell>
         <Cell label="ICAO hex">{a.hex.toUpperCase()}</Cell>
         <Cell label="Registration">{a.registration ?? "—"}</Cell>

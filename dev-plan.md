@@ -150,9 +150,9 @@ The original plan listed a descent path as the last slice of Phase 2. Its exact 
 
 ## Phase 3: ADS-B message inspector
 
-- **3a** Done. Not decoded yet and labelled as such: Gillham altitude, GNSS height, aircraft status (type code 28), target state (type code 29), Comm-B, ACAS. (Surface position and operational status were added in 3c.)
+- **3a** Done. Not decoded yet and labelled as such: target state (type code 29), ACAS advisories in aircraft status, Comm-B, ACAS. (Surface position and operational status were added in 3c.)
 - **3b** Open, needs decision: feed the inspector from a receiver Sri owns (for example `dump1090` or `readsb` output). Plan only until receiver and format are chosen.
-- **3c** **Partly done (2026-11-16):** surface position (type codes 5 to 8: movement, track, local and global CPR decoding with an optional reference position in the page) and operational status (type code 31: version, NIC supplement A, raw NACp and SIL). Tested against the three frames and values printed in chapter 4 of "The 1090 Megahertz Riddle" (published); the movement table is checked at every boundary and the operational status fields have synthetic tests only (the book gives the layout but no example frame). **Not done:** Gillham altitude, type code 28 and 29, GNSS height and the meaning of the NACp and SIL values: no bit layout or published example for them could be read, so none was written from memory. Open: decode the labelled gaps, each with tests against published frames.
+- **3c** **Partly done (2026-11-16):** surface position (type codes 5 to 8: movement, track, local and global CPR decoding with an optional reference position in the page) and operational status (type code 31: version, NIC supplement A, raw NACp and SIL). Tested against the three frames and values printed in chapter 4 of "The 1090 Megahertz Riddle" (published); the movement table is checked at every boundary and the operational status fields have synthetic tests only (the book gives the layout but no example frame). **Done 2026-12-20 (ide/decoder-gaps):** Gillham altitude, GNSS height (type codes 20 to 22), the emergency state and squawk of type code 28 subtype 1, and the NACp and SIL meanings, with layouts from the pyModeS decoder (MIT) and tests that compare with values it computes (no published captured frames). **Not done:** type code 29 target state, type code 28 subtype 2 (ACAS advisory) and the SIL supplement bit.
 
 ## Phase 4: Airports
 
@@ -312,7 +312,7 @@ Features that every flight tracker is expected to have and that the first list m
 | 23e | **Not built:** there is no user content to moderate yet (no wait reports, no feedback on our server). Moderation tools | A small private page for the owner to hide or delete crowd-sourced security wait reports and message feedback, and to see abuse counts. |
 | 23f | **Done in Phase 23 (draft):** the Terms page says what visitors can send (feedback through GitHub), how it is used and how to ask for removal. To be read by Sri. | What users may submit (wait reports, feedback), how it is used, and how to ask for removal. |
 | 23g | **Partly done in Phase 23 (draft):** the written complaints and takedown process is on the Terms page. The working private contact address is still missing; today it is the GitHub issues page. Needs Sri. Takedown and contact process | A working contact address and a written process for complaints (needed for ACARS and credits). |
-| 23h | **Partly done in Phase 23:** `/press` has a one-sentence and a paragraph description, key facts, colours, the app icon files and the credit lines. No screenshots or wordmark file yet. Press and about kit | Short description, screenshots, logo files and attribution wording. |
+| 23h | **Partly done in Phase 23:** `/press` has a one-sentence and a paragraph description, key facts, colours, the app icon files and the credit lines. Screenshots added 2026-12-20 (`public/press/`, the README images); no wordmark file yet. Press and about kit | Short description, screenshots, logo files and attribution wording. |
 
 ## Phase 15: Independence, brand and landing page
 
