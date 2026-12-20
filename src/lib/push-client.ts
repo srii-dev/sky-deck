@@ -49,6 +49,14 @@ export function subscriptionKeys(sub: PushSubscription | null): PushKeys | null 
   return { endpoint: j.endpoint, p256dh, auth };
 }
 
+/** True when the subscription was made with this application server key, or when the browser does not tell. */
+export function usesKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const used = sub.options?.applicationServerKey;
+  if (!used) return true;
+  const bytes = new Uint8Array(used);
+  return bytes.length === key.length && bytes.every((b, i) => b === key[i]);
+}
+
 /** The service worker's registration, or null when there is none (the dev server does not register one). */
 async function registration(): Promise<ServiceWorkerRegistration | null> {
   try {
@@ -71,7 +79,8 @@ export async function currentSubscription(): Promise<PushKeys | null> {
 }
 
 export type SubscribeResult =
-  | { ok: true; keys: PushKeys }
+  /** `replaced` is the endpoint of an older subscription (made with another VAPID key) that was dropped. */
+  | { ok: true; keys: PushKeys; replaced?: string }
   | { ok: false; reason: "unsupported" | "denied" | "no-worker" | "failed" };
 
 /** Ask for permission (only from a click) and subscribe this browser. */
@@ -82,15 +91,28 @@ export async function subscribeBrowser(publicKey: string): Promise<SubscribeResu
   try {
     const permission = await Notification.requestPermission();
     if (permission !== "granted") return { ok: false, reason: "denied" };
-    const existing = await reg.pushManager.getSubscription();
+    const key = keyBytes(publicKey);
+    let existing = await reg.pushManager.getSubscription();
+    let replaced: string | undefined;
+    // A subscription made with an older VAPID key is refused by the push service for ever (403, not "gone"), so
+    // drop it and subscribe again with the current key. When the browser does not say which key it used, keep it.
+    if (existing && !usesKey(existing, key)) {
+      // A browser refuses to subscribe with a new key while a subscription with another one exists.
+      if (!(await existing.unsubscribe().catch(() => false)))
+        return { ok: false, reason: "failed" };
+      replaced = existing.endpoint;
+      existing = null;
+    }
     const sub =
       existing ??
       (await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: keyBytes(publicKey),
+        applicationServerKey: key,
       }));
     const keys = subscriptionKeys(sub);
-    return keys ? { ok: true, keys } : { ok: false, reason: "failed" };
+    return keys
+      ? { ok: true, keys, ...(replaced ? { replaced } : {}) }
+      : { ok: false, reason: "failed" };
   } catch {
     return { ok: false, reason: "failed" };
   }
@@ -169,6 +191,28 @@ export function pushRuleRows(rules: readonly AlertRule[]): PushRuleRow[] {
     .map((r) => ({ rule_id: r.id, name: r.name, conditions: r.conditions, enabled: r.enabled }));
 }
 
+/** Stable text of a JSON value: object keys sorted, so the order the database returns them in does not matter. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
+function sameRule(saved: Partial<PushRuleRow>, row: PushRuleRow): boolean {
+  return (
+    saved.name === row.name &&
+    saved.enabled === row.enabled &&
+    saved.conditions !== undefined &&
+    canonical(saved.conditions) === canonical(row.conditions)
+  );
+}
+
 /**
  * Make the account's push rules equal to this browser's eligible rules: delete the ones that are gone, update the
  * ones that exist, insert new ones. (An upsert would hit the 20-row insert limit even for existing rows.)
@@ -180,17 +224,22 @@ export async function syncPushRules(
 ): Promise<boolean> {
   try {
     const want = pushRuleRows(rules);
-    const { data, error } = await sb.from("push_rules").select("rule_id");
+    const { data, error } = await sb.from("push_rules").select("rule_id,name,conditions,enabled");
     if (error) return false;
-    const have = new Set((data ?? []).map((r: { rule_id: string }) => r.rule_id));
+    const rows = (data ?? []) as (Partial<PushRuleRow> & { rule_id: string })[];
+    const have = new Map(rows.map((r) => [r.rule_id, r]));
     const wantIds = new Set(want.map((r) => r.rule_id));
-    const gone = [...have].filter((id) => !wantIds.has(id));
+    const gone = [...have.keys()].filter((id) => !wantIds.has(id));
     if (gone.length > 0) {
       const d = await sb.from("push_rules").delete().in("rule_id", gone);
       if (d.error) return false;
     }
     const now = new Date().toISOString();
-    for (const row of want.filter((r) => have.has(r.rule_id))) {
+    // Only rules whose content changed are written: every write moves `updated_at`, and the server checks the
+    // least recently updated rules last when its caps bind (finding 8 of the 2026-11-25 dev review).
+    for (const row of want.filter(
+      (r) => have.has(r.rule_id) && !sameRule(have.get(r.rule_id)!, r),
+    )) {
       const u = await sb
         .from("push_rules")
         .update({
