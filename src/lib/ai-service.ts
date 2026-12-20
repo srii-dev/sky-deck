@@ -219,15 +219,15 @@ export function createAiService(opts: AiServiceOptions) {
 
     const day = utcDay(t);
     const taskCap = opts.taskDailyCaps?.[req.task];
-    if (taskCap !== undefined) {
-      if (budgets.used("task:" + req.task, day) >= taskCap) {
-        throw new AiUnavailableError(
-          "budget",
-          "This AI feature has reached its daily limit. Try again tomorrow.",
-        );
-      }
-      budgets.add("task:" + req.task, day, 1);
+    if (taskCap !== undefined && budgets.used("task:" + req.task, day) >= taskCap) {
+      throw new AiUnavailableError(
+        "budget",
+        "This AI feature has reached its daily limit. Try again tomorrow.",
+      );
     }
+    // Charged once, when a provider is first actually called: a request that is turned away (busy, provider
+    // budget used up, disabled) made no call and does not use up the task's allowance.
+    let taskCharged = false;
     let busy = 0;
     let failed = 0;
     for (const provider of opts.providers) {
@@ -250,6 +250,10 @@ export function createAiService(opts: AiServiceOptions) {
       // Count the attempt before it is made: a failing provider must not be hammered either.
       times.push(t);
       budgets.add(name, day, 1);
+      if (taskCap !== undefined && !taskCharged) {
+        budgets.add("task:" + req.task, day, 1);
+        taskCharged = true;
+      }
       const ctrl = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       // Raced, not only signalled: the Workers AI binding takes no signal and a hung call would never fall back.

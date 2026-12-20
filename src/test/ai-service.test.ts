@@ -139,6 +139,42 @@ describe("per-task daily cap (review finding 6)", () => {
     expect((await ai.generate({ task: "other", prompt: "c" })).text).toBe("ok");
   });
 
+  it("is charged only when a provider is actually called, once per request", async () => {
+    const budgets = createMemoryBudgetStore();
+    const failing: AiProvider = {
+      name: "gemini",
+      generate: async () => {
+        throw new Error("boom");
+      },
+    };
+    // No provider budget left: turned away without a call, so the task is not charged.
+    const none = createAiService({
+      providers: [answers("gemini", "ok")],
+      dailyBudget: { gemini: 0 },
+      enabled: () => true,
+      taskDailyCaps: { "flight-brief": 1 },
+      budgets,
+      now: () => t0,
+    });
+    for (let i = 0; i < 3; i++) {
+      await expect(none.generate({ task: "flight-brief", prompt: "p" + i })).rejects.toMatchObject({
+        reason: "budget",
+      });
+    }
+    expect(budgets.snapshot().filter(([k]) => k.startsWith("task:"))).toEqual([]);
+    // A provider that is called and fails is charged once, even with two providers tried.
+    const two = createAiService({
+      providers: [failing, { ...failing, name: "workers-ai" }],
+      dailyBudget: { gemini: 5, "workers-ai": 5 },
+      enabled: () => true,
+      taskDailyCaps: { "flight-brief": 5 },
+      budgets,
+      now: () => t0,
+    });
+    await expect(two.generate({ task: "flight-brief", prompt: "q" })).rejects.toBeTruthy();
+    expect(budgets.snapshot()).toContainEqual(["task:flight-brief|2026-12-20", 1]);
+  });
+
   it("does not count answers served from the cache, and starts again the next UTC day", async () => {
     let t = t0;
     const ai = createAiService({
