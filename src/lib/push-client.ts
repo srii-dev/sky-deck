@@ -49,6 +49,14 @@ export function subscriptionKeys(sub: PushSubscription | null): PushKeys | null 
   return { endpoint: j.endpoint, p256dh, auth };
 }
 
+/** True when the subscription was made with this application server key, or when the browser does not tell. */
+export function usesKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const used = sub.options?.applicationServerKey;
+  if (!used) return true;
+  const bytes = new Uint8Array(used);
+  return bytes.length === key.length && bytes.every((b, i) => b === key[i]);
+}
+
 /** The service worker's registration, or null when there is none (the dev server does not register one). */
 async function registration(): Promise<ServiceWorkerRegistration | null> {
   try {
@@ -82,12 +90,19 @@ export async function subscribeBrowser(publicKey: string): Promise<SubscribeResu
   try {
     const permission = await Notification.requestPermission();
     if (permission !== "granted") return { ok: false, reason: "denied" };
-    const existing = await reg.pushManager.getSubscription();
+    const key = keyBytes(publicKey);
+    let existing = await reg.pushManager.getSubscription();
+    // A subscription made with an older VAPID key is refused by the push service for ever (403, not "gone"), so
+    // drop it and subscribe again with the current key. When the browser does not say which key it used, keep it.
+    if (existing && !usesKey(existing, key)) {
+      await existing.unsubscribe().catch(() => false);
+      existing = null;
+    }
     const sub =
       existing ??
       (await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: keyBytes(publicKey),
+        applicationServerKey: key,
       }));
     const keys = subscriptionKeys(sub);
     return keys ? { ok: true, keys } : { ok: false, reason: "failed" };

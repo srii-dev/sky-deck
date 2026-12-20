@@ -141,6 +141,40 @@ describe("subscribeBrowser", () => {
     expect(env.subscribe).not.toHaveBeenCalled();
   });
 
+  it("keeps an existing subscription made with the same key", async () => {
+    env = installPush();
+    const sub = Object.assign(fakeSub("https://push.example/same"), {
+      options: { applicationServerKey: Uint8Array.from([1, 2, 3]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(sub);
+    const r = await subscribeBrowser("AQID"); // base64url of bytes 1, 2, 3
+    expect(r).toMatchObject({ ok: true, keys: { endpoint: "https://push.example/same" } });
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+    expect(env.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("replaces an existing subscription made with another (rotated) key", async () => {
+    env = installPush();
+    const old = Object.assign(fakeSub("https://push.example/old"), {
+      options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(old);
+    const r = await subscribeBrowser("AQID");
+    expect(old.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(env.subscribe).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ ok: true, keys: KEYS });
+  });
+
+  it("still subscribes if dropping the old subscription fails", async () => {
+    env = installPush();
+    const old = Object.assign(fakeSub("https://push.example/old"), {
+      options: { applicationServerKey: Uint8Array.from([9]).buffer },
+    });
+    old.unsubscribe.mockRejectedValue(new Error("nope"));
+    env.getSubscription.mockResolvedValue(old);
+    expect(await subscribeBrowser("AQID")).toEqual({ ok: true, keys: KEYS });
+  });
+
   it("fails when the push service refuses, the prompt throws, or the subscription has no keys", async () => {
     env = installPush();
     env.subscribe.mockRejectedValueOnce(new DOMException("AbortError"));
