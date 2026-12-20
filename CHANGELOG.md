@@ -6,6 +6,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- Limit triggers (5 push browsers, 20 push rules, 50 watchlist items) take a per-user advisory lock before counting, so two inserts at the same moment can no longer both pass the limit. New migration `20261220000000_limit_triggers_lock.sql`, not applied to the live project (finding 9 of the 2026-11-25 dev review).
 - The map view remembered in this browser is checked field by field before it reaches MapLibre (a wrong type or out-of-range number used to be passed on and could stop the map from loading), and a longitude saved past the date line is wrapped instead of dropped.
 
 ### Added
