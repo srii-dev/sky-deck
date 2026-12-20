@@ -120,6 +120,16 @@ describe("usePushAlerts: working out the state", () => {
     env.getSubscription.mockResolvedValue(null);
     expect((await mount()).result.current.status).toBe("off");
   });
+
+  it("is off, not on, for a subscription made with an older VAPID key even when its row is saved", async () => {
+    env.getSubscription.mockResolvedValue(
+      Object.assign(fakeSub(), {
+        options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+      }),
+    );
+    answer = (c) => (c.op === "select" ? { data: [{ endpoint: "x" }] } : {});
+    expect((await mount()).result.current.status).toBe("off");
+  });
 });
 
 describe("usePushAlerts: enable", () => {
