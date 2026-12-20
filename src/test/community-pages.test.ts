@@ -51,8 +51,20 @@ describe("help and press pages", () => {
   it("are all in the sitemap, and the icons the press kit names exist", () => {
     for (const path of ["/help", "/press", "/whats-new", "/status"])
       expect(SITEMAP_PATHS).toContain(path);
-    for (const f of ["public/icons/icon-512.png", "public/icons/icon-192.png"]) {
+    const files = [
+      "public/icons/icon-512.png",
+      "public/icons/icon-192.png",
+      ...["banner", "map-desktop", "map-satellite", "map-phone"].map(
+        (n) => `public/press/skydeck-${n}.png`,
+      ),
+    ];
+    for (const f of files) {
       expect(existsSync(resolve(root, f))).toBe(true);
+    }
+    // Every picture path the page prints is a real file.
+    const t = PRESS_PAGE.sections.flatMap((s) => s.paragraphs).join("\n");
+    for (const m of t.matchAll(/\/press\/[\w-]+\.png/g)) {
+      expect(existsSync(resolve(root, "public" + m[0]))).toBe(true);
     }
   });
 });

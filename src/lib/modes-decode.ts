@@ -1,8 +1,12 @@
 /*
  * Mode S / ADS-B frame decoder for the message inspector. Pure functions: no network, no DOM.
  * Educational tool: decodes the common ADS-B extended squitter messages (DF17/18) and labels the rest.
- * Not decoded on purpose (labelled instead of guessed): Gillham-coded altitude, GNSS height (TC 20-22),
- * aircraft status (TC 28) and target state (TC 29) messages, Comm-B and ACAS contents.
+ * Not decoded on purpose (labelled instead of guessed): target state (TC 29) messages, ACAS resolution advisories
+ * in aircraft status (TC 28, subtype 2), Comm-B and ACAS contents.
+ * Gillham-coded altitude, GNSS height (TC 20-22), the emergency state and squawk of aircraft status (TC 28,
+ * subtype 1) and the NACp and SIL tables were added later from the field layouts and tables of the open-source
+ * pyModeS decoder (MIT licence, https://github.com/junzis/pyModeS, read 2026-12-20); their tests compare with values
+ * computed by that decoder.
  * Layouts for surface position (TC 5-8) and operational status (TC 31) follow "The 1090 Megahertz Riddle"
  * (J. Sun, https://mode-s.org/1090mhz/, chapters 4 and 6).
  */
@@ -61,8 +65,12 @@ export type AdsbMessage =
   | {
       kind: "airborne-position";
       typeCode: number;
-      /** Barometric altitude in feet, or null when it is not decoded or not available. */
+      /** Barometric altitude (type codes 9 to 18) or GNSS height above the ellipsoid (20 to 22), in feet; null when not available or not valid. */
       altitudeFt: number | null;
+      /** Which of the two altitudes `altitudeFt` is. */
+      altitudeSource: "barometric" | "GNSS height";
+      /** GNSS height in whole metres, as sent (type codes 20 to 22 only). */
+      heightM?: number;
       altitudeNote?: string;
       cprOdd: boolean;
       cprLat: number;
@@ -99,10 +107,21 @@ export type AdsbMessage =
       subtype: 0 | 1;
       /** ADS-B version number (ME bits 41 to 43); null when the value is reserved. */
       version: number | null;
-      /** NIC supplement A bit and the raw 4-bit NACp and 2-bit SIL fields. Their meanings are not decoded. */
+      /** NIC supplement A bit and the raw 4-bit NACp and 2-bit SIL fields. */
       nicSupplementA: number;
       nacpRaw: number;
       silRaw: number;
+      /** What the NACp and SIL values mean (see `nacpMeaning` and `silMeaning`). */
+      nacpMeaning: string;
+      silMeaning: string;
+    }
+  | {
+      kind: "aircraft-status";
+      /** Emergency / priority status message (subtype 1). */
+      emergencyState: number;
+      emergencyLabel: string;
+      /** Mode A code (squawk) sent with the message, four octal digits. */
+      squawk: string;
     }
   | { kind: "other"; typeCode: number; name: string };
 
@@ -171,15 +190,108 @@ const hex6 = (n: number) => n.toString(16).toUpperCase().padStart(6, "0");
 
 function typeCodeName(tc: number): string {
   if (tc >= 1 && tc <= 4) return "Aircraft identification";
-  if (tc >= 5 && tc <= 8) return "Surface position (not decoded)";
+  if (tc >= 5 && tc <= 8) return "Surface position";
   if (tc >= 9 && tc <= 18) return "Airborne position (barometric altitude)";
   if (tc === 19) return "Airborne velocity";
   if (tc >= 20 && tc <= 22) return "Airborne position (GNSS height)";
   if (tc === 23) return "Test message (not decoded)";
-  if (tc === 28) return "Aircraft status (not decoded)";
+  if (tc === 28) return "Aircraft status (only the emergency / priority subtype is decoded)";
   if (tc === 29) return "Target state and status (not decoded)";
   if (tc === 31) return "Aircraft operational status (reserved subtype, not decoded)";
   return "Reserved";
+}
+
+/** Names of the 3-bit emergency state of an aircraft status message (type code 28, subtype 1). */
+const EMERGENCY_STATES = [
+  "No emergency",
+  "General emergency",
+  "Lifeguard / medical emergency",
+  "Minimum fuel",
+  "No communications",
+  "Unlawful interference",
+  "Reserved",
+  "Reserved",
+];
+
+/** Gray code to binary, for fields up to 16 bits. */
+function grayToInt(n: number): number {
+  let v = n;
+  for (let shift = 8; shift > 0; shift >>= 1) v ^= v >> shift;
+  return v;
+}
+
+/**
+ * Altitude in feet from the 12-bit altitude field of an airborne position when its Q bit is 0: Gillham (Gray) code
+ * in 100 ft steps. The field bits are C1 A1 C2 A2 C4 A4 B1 Q B2 D2 B4 D4 (bit 0 first). Returns null for the
+ * code combinations that are not valid.
+ */
+export function gillhamAltitudeFt(field: number): number | null {
+  const bit = (i: number) => (field >> (11 - i)) & 1;
+  const [c1, a1, c2, a2, c4, a4, b1, , b2, d2, b4, d4] = Array.from({ length: 12 }, (_, i) =>
+    bit(i),
+  ) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  // 500 ft part: D2 D4 A1 A2 A4 B1 B2 B4 (8 bits); 100 ft part: C1 C2 C4 (3 bits).
+  const n500 = grayToInt(
+    (d2 << 7) | (d4 << 6) | (a1 << 5) | (a2 << 4) | (a4 << 3) | (b1 << 2) | (b2 << 1) | b4,
+  );
+  let n100 = grayToInt((c1 << 2) | (c2 << 1) | c4);
+  if (n100 === 0 || n100 === 5 || n100 === 6) return null;
+  if (n100 === 7) n100 = 5;
+  if (n500 % 2 === 1) n100 = 6 - n100;
+  return n500 * 500 + n100 * 100 - 1300;
+}
+
+/** Mode A code (squawk) from the 13-bit identity field C1 A1 C2 A2 C4 A4 X B1 D1 B2 D2 B4 D4 (bit 0 first). */
+export function squawkFromField(field: number): string {
+  const bit = (i: number) => (field >> (12 - i)) & 1;
+  const a = (bit(5) << 2) | (bit(3) << 1) | bit(1);
+  const b = (bit(11) << 2) | (bit(9) << 1) | bit(7);
+  const c = (bit(4) << 2) | (bit(2) << 1) | bit(0);
+  const d = (bit(12) << 2) | (bit(10) << 1) | bit(8);
+  return `${a}${b}${c}${d}`;
+}
+
+/** Navigation accuracy category for position (NACp): the 95 % horizontal position error limit it stands for. */
+export function nacpMeaning(n: number): string {
+  const table: Record<number, string> = {
+    0: "Unknown, 10 nm or worse",
+    1: "Under 10 nm (18.52 km)",
+    2: "Under 4 nm (7.408 km)",
+    3: "Under 2 nm (3.704 km)",
+    4: "Under 1 nm (1.852 km)",
+    5: "Under 0.5 nm (926 m)",
+    6: "Under 0.3 nm (556 m)",
+    7: "Under 0.1 nm (185 m)",
+    8: "Under 0.05 nm (93 m)",
+    9: "Under 30 m",
+    10: "Under 10 m",
+    11: "Under 3 m",
+  };
+  return table[n] ?? "Reserved value";
+}
+
+/** Source integrity level (SIL): the chance that the position is wrong by more than its containment radius. */
+export function silMeaning(n: number): string {
+  const table: Record<number, string> = {
+    0: "Unknown or worse than 1 in 1,000",
+    1: "1 in 1,000 or better",
+    2: "1 in 100,000 or better",
+    3: "1 in 10,000,000 or better",
+  };
+  return `${table[n] ?? "Reserved value"} (per flight hour, or per sample when the SIL supplement bit says so; that bit is not read)`;
 }
 
 /**
@@ -221,21 +333,27 @@ function decodeMe(bytes: Uint8Array): AdsbMessage {
     const alt = me(8, 12);
     let altitudeFt: number | null = null;
     let altitudeNote: string | undefined;
-    if (!baro) {
-      altitudeNote = "GNSS height not decoded";
-    } else if (alt === 0) {
-      altitudeNote = "Altitude not available";
+    let heightM: number | undefined;
+    if (alt === 0) {
+      altitudeNote = baro ? "Altitude not available" : "GNSS height not available";
+    } else if (!baro) {
+      // GNSS height above the ellipsoid: whole metres.
+      heightM = alt;
+      altitudeFt = Math.round(alt * 3.28084);
     } else if (me(15, 1) === 1) {
       // Q bit set: 25 ft steps. Drop the Q bit (field bit index 7) and rebuild the 11-bit value.
       const n = ((alt >> 5) << 4) | (alt & 0x0f);
       altitudeFt = n * 25 - 1000;
     } else {
-      altitudeNote = "Gillham-coded altitude (not decoded)";
+      altitudeFt = gillhamAltitudeFt(alt);
+      if (altitudeFt == null) altitudeNote = "Gillham-coded altitude is not a valid code";
     }
     return {
       kind: "airborne-position",
       typeCode: tc,
       altitudeFt,
+      altitudeSource: baro ? "barometric" : "GNSS height",
+      ...(heightM != null ? { heightM } : {}),
       ...(altitudeNote ? { altitudeNote } : {}),
       cprOdd: me(21, 1) === 1,
       cprLat: me(22, 17),
@@ -280,8 +398,20 @@ function decodeMe(bytes: Uint8Array): AdsbMessage {
         nicSupplementA: me(43, 1),
         nacpRaw: me(44, 4),
         silRaw: me(50, 2),
+        nacpMeaning: nacpMeaning(me(44, 4)),
+        silMeaning: silMeaning(me(50, 2)),
       };
     }
+  }
+
+  if (tc === 28 && me(5, 3) === 1) {
+    const state = me(8, 3);
+    return {
+      kind: "aircraft-status",
+      emergencyState: state,
+      emergencyLabel: EMERGENCY_STATES[state] ?? "Reserved",
+      squawk: squawkFromField(me(11, 13)),
+    };
   }
 
   if (tc === 19) {
