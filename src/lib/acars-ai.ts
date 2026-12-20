@@ -126,11 +126,8 @@ export async function describeBriefs(
   if (batchKey) {
     const hit = cache.get(batchKey, now());
     const saved = hit ? parseSavedBatch(hit.text) : null;
-    if (hit && saved) {
-      for (const m of todo) {
-        const text = saved[keys.get(m)!];
-        if (text) briefs[m.id] = text;
-      }
+    if (hit && saved && todo.every((m) => saved[keys.get(m)!])) {
+      for (const m of todo) briefs[m.id] = saved[keys.get(m)!]!;
       return { briefs, provider: hit.provider };
     }
   }
@@ -153,7 +150,8 @@ export async function describeBriefs(
     if (batchKey) forBatch[keys.get(m)!] = text;
     else cache.set(keys.get(m)!, { text, provider: res.provider, generatedAt: at }, at);
   }
-  if (batchKey && Object.keys(forBatch).length > 0) {
+  // A partial answer is not kept: the same list would repeat its gaps, so ask the model again instead.
+  if (batchKey && Object.keys(forBatch).length === todo.length) {
     cache.set(
       batchKey,
       { text: JSON.stringify(forBatch), provider: res.provider, generatedAt: at },

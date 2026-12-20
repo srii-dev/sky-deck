@@ -232,6 +232,30 @@ describe("headline cache (sharing rule of review finding 5)", () => {
     await describeBriefs(ai, cache, [msg(1, "ALPHA")], () => NOW);
     expect(generate).toHaveBeenCalledTimes(3);
   });
+
+  it("asks again when the model answered only some messages of a batch", async () => {
+    const cache = createMemoryAiCache(3600_000);
+    const answers = [
+      JSON.stringify([{ id: 1, brief: "ONLY-ONE" }]),
+      JSON.stringify([
+        { id: 1, brief: "FULL-ONE" },
+        { id: 2, brief: "FULL-TWO" },
+      ]),
+    ];
+    const generate = vi.fn(async () => ({ text: answers.shift()!, provider: "gemini" as const }));
+    const ai = { generate };
+    const batch = [msg(1, "ALPHA"), msg(2, "TWO")];
+    expect((await describeBriefs(ai, cache, batch, () => NOW)).briefs).toEqual({ 1: "ONLY-ONE" });
+    // The gap is not kept, so the same list is asked again and now completes.
+    expect((await describeBriefs(ai, cache, batch, () => NOW)).briefs).toEqual({
+      1: "FULL-ONE",
+      2: "FULL-TWO",
+    });
+    expect(generate).toHaveBeenCalledTimes(2);
+    // The complete answer is kept: a third call does not reach the model.
+    await describeBriefs(ai, cache, batch, () => NOW);
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("prompt length rules", () => {
