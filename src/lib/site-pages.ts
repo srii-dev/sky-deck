@@ -89,7 +89,9 @@ export const PRESS_PAGE: TextPage = {
   navLabel: "Press kit",
   title: "Press and about kit",
   description:
-    "A short description, key facts, colours and attribution wording for " + APP_NAME + ".",
+    "A short description, key facts, colours, screenshots and attribution wording for " +
+    APP_NAME +
+    ".",
   updated: UPDATED,
   sections: [
     {
@@ -117,7 +119,13 @@ export const PRESS_PAGE: TextPage = {
     {
       heading: "Logo and colours",
       paragraphs: [
-        "The app icon (an amber aircraft on a dark tile) is at /icons/icon-512.png (512 pixels) and /icons/icon-192.png. Colours: background #0f161d, amber #f5b83d. Typefaces: Chakra Petch and JetBrains Mono (SIL Open Font License). There is no separate wordmark file and there are no official screenshots yet; take your own and credit the data sources below.",
+        "The app icon (an amber aircraft on a dark tile) is at /icons/icon-512.png (512 pixels) and /icons/icon-192.png. Colours: background #0f161d, amber #f5b83d. Typefaces: Chakra Petch and JetBrains Mono (SIL Open Font License). There is no separate wordmark file.",
+      ],
+    },
+    {
+      heading: "Screenshots",
+      paragraphs: [
+        "For press and reviews, with the credit lines below. They show invented test aircraft (callsigns such as SKD303), not live flights: /press/skydeck-banner.png (1280 x 640), /press/skydeck-map-desktop.png (1280 x 800), /press/skydeck-map-satellite.png (1280 x 800, Esri imagery) and /press/skydeck-map-phone.png (750 x 1624). The map pictures show OpenFreeMap or Esri base maps, so the credit lines for those apply.",
       ],
     },
     {
