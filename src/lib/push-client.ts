@@ -66,13 +66,18 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
   }
 }
 
-/** This browser's current push subscription, if any. */
-export async function currentSubscription(): Promise<PushKeys | null> {
+/**
+ * This browser's current push subscription, if any. With `publicKey`, a subscription made with another (rotated)
+ * VAPID key counts as none: the push service refuses it for ever, so it must not show as "on".
+ */
+export async function currentSubscription(publicKey?: string): Promise<PushKeys | null> {
   if (!pushSupported()) return null;
   const reg = await registration();
   if (!reg) return null;
   try {
-    return subscriptionKeys(await reg.pushManager.getSubscription());
+    const sub = await reg.pushManager.getSubscription();
+    if (sub && publicKey && !usesKey(sub, keyBytes(publicKey))) return null;
+    return subscriptionKeys(sub);
   } catch {
     return null;
   }

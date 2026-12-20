@@ -62,7 +62,8 @@ export function usePushAlerts(opts: {
       setPublicKey(config.publicKey);
       if (authStatus !== "signed-in" || !userId) return setStatus("signed-out");
       if (Notification.permission === "denied") return setStatus("denied");
-      const keys = await currentSubscription();
+      // A subscription from an older VAPID key reads as none, so the switch shows "off" and enabling replaces it.
+      const keys = await currentSubscription(config.publicKey);
       const sb = await getSupabase();
       if (cancelled) return;
       const saved = keys && sb ? await isSubscriptionSaved(sb, keys.endpoint) : false;

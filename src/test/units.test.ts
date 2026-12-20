@@ -42,10 +42,13 @@ describe("units", () => {
     expect(fmtVerticalRate(-1200, "metric")).toBe("-6.1 m/s");
   });
 
-  it("pads headings to three digits and wraps them into 0 to 359", () => {
+  it("pads headings to three digits and wraps them into 1 to 360 (north is 360, never 000)", () => {
     expect(fmtHeading(5)).toBe("005°");
-    expect(fmtHeading(359.6)).toBe("000°");
-    expect(fmtHeading(360)).toBe("000°");
+    expect(fmtHeading(0)).toBe("360°");
+    expect(fmtHeading(0.4)).toBe("360°");
+    expect(fmtHeading(720)).toBe("360°");
+    expect(fmtHeading(359.6)).toBe("360°");
+    expect(fmtHeading(360)).toBe("360°");
     expect(fmtHeading(450)).toBe("090°");
     expect(fmtHeading(-10)).toBe("350°");
   });
