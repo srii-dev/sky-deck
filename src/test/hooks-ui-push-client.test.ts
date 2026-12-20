@@ -162,17 +162,20 @@ describe("subscribeBrowser", () => {
     const r = await subscribeBrowser("AQID");
     expect(old.unsubscribe).toHaveBeenCalledTimes(1);
     expect(env.subscribe).toHaveBeenCalledTimes(1);
-    expect(r).toEqual({ ok: true, keys: KEYS });
+    expect(r).toEqual({ ok: true, keys: KEYS, replaced: "https://push.example/old" });
   });
 
-  it("still subscribes if dropping the old subscription fails", async () => {
+  it("fails, without subscribing, if dropping the old subscription fails", async () => {
     env = installPush();
     const old = Object.assign(fakeSub("https://push.example/old"), {
       options: { applicationServerKey: Uint8Array.from([9]).buffer },
     });
     old.unsubscribe.mockRejectedValue(new Error("nope"));
     env.getSubscription.mockResolvedValue(old);
-    expect(await subscribeBrowser("AQID")).toEqual({ ok: true, keys: KEYS });
+    expect(await subscribeBrowser("AQID")).toEqual({ ok: false, reason: "failed" });
+    expect(env.subscribe).not.toHaveBeenCalled();
+    old.unsubscribe.mockResolvedValue(false);
+    expect(await subscribeBrowser("AQID")).toEqual({ ok: false, reason: "failed" });
   });
 
   it("fails when the push service refuses, the prompt throws, or the subscription has no keys", async () => {

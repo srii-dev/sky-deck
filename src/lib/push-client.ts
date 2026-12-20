@@ -79,7 +79,8 @@ export async function currentSubscription(): Promise<PushKeys | null> {
 }
 
 export type SubscribeResult =
-  | { ok: true; keys: PushKeys }
+  /** `replaced` is the endpoint of an older subscription (made with another VAPID key) that was dropped. */
+  | { ok: true; keys: PushKeys; replaced?: string }
   | { ok: false; reason: "unsupported" | "denied" | "no-worker" | "failed" };
 
 /** Ask for permission (only from a click) and subscribe this browser. */
@@ -92,10 +93,14 @@ export async function subscribeBrowser(publicKey: string): Promise<SubscribeResu
     if (permission !== "granted") return { ok: false, reason: "denied" };
     const key = keyBytes(publicKey);
     let existing = await reg.pushManager.getSubscription();
+    let replaced: string | undefined;
     // A subscription made with an older VAPID key is refused by the push service for ever (403, not "gone"), so
     // drop it and subscribe again with the current key. When the browser does not say which key it used, keep it.
     if (existing && !usesKey(existing, key)) {
-      await existing.unsubscribe().catch(() => false);
+      // A browser refuses to subscribe with a new key while a subscription with another one exists.
+      if (!(await existing.unsubscribe().catch(() => false)))
+        return { ok: false, reason: "failed" };
+      replaced = existing.endpoint;
       existing = null;
     }
     const sub =
@@ -105,7 +110,9 @@ export async function subscribeBrowser(publicKey: string): Promise<SubscribeResu
         applicationServerKey: key,
       }));
     const keys = subscriptionKeys(sub);
-    return keys ? { ok: true, keys } : { ok: false, reason: "failed" };
+    return keys
+      ? { ok: true, keys, ...(replaced ? { replaced } : {}) }
+      : { ok: false, reason: "failed" };
   } catch {
     return { ok: false, reason: "failed" };
   }
