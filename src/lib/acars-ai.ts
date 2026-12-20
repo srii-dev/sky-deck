@@ -93,6 +93,11 @@ export function briefCacheKey(m: AcarsAiInput): Promise<string> {
 /**
  * Headlines for a batch, reusing cached ones so only new messages go to the model. The cache is memory only:
  * message text and AI output are never written to storage. Throws what `ai.generate` throws.
+ *
+ * Sharing rule (review finding 5, 2026-11-25): one request carries several visitor-supplied messages, and a crafted
+ * message in the batch can tell the model what to write for another one. So a headline is shared per message only
+ * when its message went to the model alone; for a larger batch the answer is kept under a key of the exact batch,
+ * which only a visitor sending the same list (crafted message included) can hit.
  */
 export async function describeBriefs(
   ai: TextGenerator,
@@ -113,6 +118,23 @@ export async function describeBriefs(
     } else todo.push(m);
   }
   if (!todo.length) return { briefs, provider };
+
+  const batchKey =
+    todo.length > 1
+      ? await cacheKey("acars-brief-batch", todo.map((m) => keys.get(m)!).join("\u0001"))
+      : null;
+  if (batchKey) {
+    const hit = cache.get(batchKey, now());
+    const saved = hit ? parseSavedBatch(hit.text) : null;
+    if (hit && saved) {
+      for (const m of todo) {
+        const text = saved[keys.get(m)!];
+        if (text) briefs[m.id] = text;
+      }
+      return { briefs, provider: hit.provider };
+    }
+  }
+
   const res = await ai.generate({
     task: "acars-brief",
     prompt: briefPrompt(todo),
@@ -123,13 +145,33 @@ export async function describeBriefs(
     todo.map((m) => m.id),
   );
   const at = now();
+  const forBatch: Record<string, string> = {};
   for (const m of todo) {
     const text = fresh[m.id];
     if (!text) continue;
     briefs[m.id] = text;
-    cache.set(keys.get(m)!, { text, provider: res.provider, generatedAt: at }, at);
+    if (batchKey) forBatch[keys.get(m)!] = text;
+    else cache.set(keys.get(m)!, { text, provider: res.provider, generatedAt: at }, at);
+  }
+  if (batchKey && Object.keys(forBatch).length > 0) {
+    cache.set(
+      batchKey,
+      { text: JSON.stringify(forBatch), provider: res.provider, generatedAt: at },
+      at,
+    );
   }
   return { briefs, provider: res.provider };
+}
+
+/** The headlines kept for one exact batch (message key to headline), or null if the saved text is not that. */
+function parseSavedBatch(text: string): Record<string, string> | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    return v as Record<string, string>;
+  } catch {
+    return null;
+  }
 }
 
 /**
