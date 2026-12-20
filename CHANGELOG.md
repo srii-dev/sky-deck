@@ -6,6 +6,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- AI briefs: the flight and airport Explain with AI buttons are capped at 100 provider calls a day each, over all visitors (cached answers do not count), so their free-text input cannot use up the whole daily AI budget. They answer "This AI feature has reached its daily limit" after that (finding 6 of the 2026-11-25 dev review).
 - The map view remembered in this browser is checked field by field before it reaches MapLibre (a wrong type or out-of-range number used to be passed on and could stop the map from loading), and a longitude saved past the date line is wrapped instead of dropped.
 
 ### Added

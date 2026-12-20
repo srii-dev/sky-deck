@@ -60,9 +60,10 @@ export class AiUnavailableError extends Error {
   }
 }
 
+/** Daily call counts. The key is a provider name, or `task:<name>` for the per-task cap. */
 export interface AiBudgetStore {
-  used(provider: AiProviderName, day: string): number;
-  add(provider: AiProviderName, day: string, count: number): void;
+  used(key: string, day: string): number;
+  add(key: string, day: string, count: number): void;
 }
 
 export interface CachedAnswer {
@@ -175,6 +176,11 @@ export interface AiServiceOptions {
   providers: readonly AiProvider[];
   /** Calls allowed per provider per UTC day. A provider without an entry is not used. */
   dailyBudget: Partial<Record<AiProviderName, number>>;
+  /**
+   * Calls allowed per task per UTC day, over all visitors and providers (answers from the cache do not count). For
+   * tasks whose input is free text from the browser, so they cannot be used up the whole provider budget.
+   */
+  taskDailyCaps?: Record<string, number>;
   /** Calls allowed per provider in any 60 s. A provider without an entry has no per-minute limit. */
   perMinute?: Partial<Record<AiProviderName, number>>;
   /** The kill switch. */
@@ -212,6 +218,16 @@ export function createAiService(opts: AiServiceOptions) {
     }
 
     const day = utcDay(t);
+    const taskCap = opts.taskDailyCaps?.[req.task];
+    if (taskCap !== undefined) {
+      if (budgets.used("task:" + req.task, day) >= taskCap) {
+        throw new AiUnavailableError(
+          "budget",
+          "This AI feature has reached its daily limit. Try again tomorrow.",
+        );
+      }
+      budgets.add("task:" + req.task, day, 1);
+    }
     let busy = 0;
     let failed = 0;
     for (const provider of opts.providers) {

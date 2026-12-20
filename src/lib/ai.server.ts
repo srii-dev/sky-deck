@@ -29,6 +29,9 @@ import {
 // Gemini free-tier limits for the model could not be confirmed on Google's rate-limit page (it points to the AI
 // Studio console): these are deliberately low guesses.
 const DAILY_BUDGET = { "workers-ai": 250, gemini: 200 } as const;
+// The flight and airport briefs rewrite free text sent by the browser (review finding 6), so each may use at most
+// this many provider calls a day, over all visitors. Together they leave most of the budget to the ACARS features.
+const TASK_DAILY_CAPS = { "flight-brief": 100, "airport-brief": 100 } as const;
 const PER_MINUTE = { "workers-ai": 12, gemini: 6 } as const;
 
 type Service = ReturnType<typeof createAiService>;
@@ -85,6 +88,7 @@ export function buildAiService(binding: WorkersAiBinding | null, read: ReadVar):
     providers,
     dailyBudget: DAILY_BUDGET,
     perMinute: PER_MINUTE,
+    taskDailyCaps: TASK_DAILY_CAPS,
     budgets,
     paused,
     enabled: () => enabled,

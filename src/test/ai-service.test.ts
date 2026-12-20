@@ -118,3 +118,55 @@ describe("provider answers and errors", () => {
     await expect(failing('{"quotaId":"RequestsPerMinute"}')).rejects.toThrow(/429$/);
   });
 });
+
+describe("per-task daily cap (review finding 6)", () => {
+  const t0 = Date.UTC(2026, 11, 20, 12);
+
+  it("stops a capped task after its calls for the day, over all prompts, and leaves other tasks alone", async () => {
+    const ai = createAiService({
+      ...base,
+      providers: [answers("gemini", "ok")],
+      taskDailyCaps: { "flight-brief": 2 },
+      now: () => t0,
+    });
+    expect((await ai.generate({ task: "flight-brief", prompt: "a" })).text).toBe("ok");
+    expect((await ai.generate({ task: "flight-brief", prompt: "b" })).text).toBe("ok");
+    await expect(ai.generate({ task: "flight-brief", prompt: "c" })).rejects.toMatchObject({
+      reason: "budget",
+      message: expect.stringMatching(/daily limit/),
+    });
+    // Another task, and the provider's own budget, are untouched.
+    expect((await ai.generate({ task: "other", prompt: "c" })).text).toBe("ok");
+  });
+
+  it("does not count answers served from the cache, and starts again the next UTC day", async () => {
+    let t = t0;
+    const ai = createAiService({
+      ...base,
+      providers: [answers("gemini", "ok")],
+      taskDailyCaps: { "airport-brief": 1 },
+      now: () => t,
+    });
+    const req = { task: "airport-brief", prompt: "same" };
+    await ai.generate(req);
+    expect((await ai.generate(req)).cached).toBe(true);
+    await expect(ai.generate({ ...req, prompt: "new" })).rejects.toMatchObject({
+      reason: "budget",
+    });
+    t += 24 * 3600_000;
+    expect((await ai.generate({ ...req, prompt: "new" })).text).toBe("ok");
+  });
+
+  it("keeps its count in the budget store, so the AiHub saves it with the provider counts", async () => {
+    const budgets = createMemoryBudgetStore();
+    const ai = createAiService({
+      ...base,
+      providers: [answers("gemini", "ok")],
+      taskDailyCaps: { "flight-brief": 5 },
+      budgets,
+      now: () => t0,
+    });
+    await ai.generate({ task: "flight-brief", prompt: "a" });
+    expect(budgets.snapshot()).toContainEqual(["task:flight-brief|2026-12-20", 1]);
+  });
+});
