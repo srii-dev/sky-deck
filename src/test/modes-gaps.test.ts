@@ -39,7 +39,9 @@ function msg<K extends AdsbMessage["kind"]>(hex: string, kind: K) {
 const bin = (n: number, len: number) => n.toString(2).padStart(len, "0");
 
 describe("Gillham altitude (Q bit 0)", () => {
-  // [12-bit altitude field, altitude in ft] computed with pyModeS (gray2alt).
+  // [12-bit altitude field, altitude in ft] computed with pyModeS 2.11 (`pip download pyModeS==2.11 --only-binary :all:`):
+  // for a field v, insert a 0 (the M bit) after bit 6 of its 12-bit string to get the 13-bit code, then call
+  // pyModeS.py_common.altitude(code).
   const cases: [number, number][] = [
     [2828, 112400],
     [2670, 121400],
@@ -70,7 +72,7 @@ describe("Gillham altitude (Q bit 0)", () => {
   });
 
   it("gives no altitude for the invalid 100 ft codes", () => {
-    // C1 C2 C4 = 000 gives n100 = 0, which is not a valid code. Field with only B2 set.
+    // C1 C2 C4 = 000 gives n100 = 0, which is not a valid code, whatever the other bits are (here only D2 is set).
     expect(gillhamAltitudeFt(0b000000000100)).toBeNull();
   });
 });
