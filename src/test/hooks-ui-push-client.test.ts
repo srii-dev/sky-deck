@@ -349,6 +349,30 @@ describe("syncPushRules", () => {
     ]);
   });
 
+  it("does not write a kept rule whose name, switch and conditions are unchanged", async () => {
+    // The database may return the condition keys in another order than the browser builds them.
+    const same = rule("same", { area, military: true });
+    const { sb, calls } = fakeSupabase((c) =>
+      c.op === "select"
+        ? {
+            data: [
+              {
+                rule_id: "same",
+                name: "Rule same",
+                enabled: true,
+                conditions: { military: true, area: { ...area } },
+              },
+              { rule_id: "edited", name: "Old name", enabled: true, conditions: { area } },
+            ],
+          }
+        : {},
+    );
+    expect(await syncPushRules(sb, "u1", [same, rule("edited", { area })])).toBe(true);
+    const updates = calls.filter((c) => c.op === "update");
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.filters).toEqual([["eq", "rule_id", "edited"]]);
+  });
+
   it("only reads when the server already matches nothing to add or remove", async () => {
     const { sb, calls } = fakeSupabase(() => ({ data: [] }));
     expect(await syncPushRules(sb, "u1", [rule("noarea", { military: true })])).toBe(true);

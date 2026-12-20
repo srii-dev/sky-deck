@@ -109,6 +109,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- Closed-page alerts: syncing alert rules to the account writes only the rules whose name, switch or conditions changed, so the sync no longer moves every rule's `updated_at` (the server checks the least recently updated rules last when its caps bind). Finding 8 of the 2026-11-25 dev review.
 - Closed-page alerts: switching them on again after the server's VAPID key changed now drops the browser's old subscription and subscribes with the new key (before, the old one was reused and the push service refused it for ever). Finding 7 of the 2026-11-25 dev review.
 - Map without its basemap, follow-up: after falling back to the plain background, the map now checks quietly whether the OpenFreeMap style is back (after 10 s, doubling up to every 5 minutes, and at once when the browser comes back online) and puts the real basemap back once it answers. Only a successful fetch switches the style, so a still-failing style never clears the map again (`src/lib/basemap-retry.ts`, with unit tests and a flow).
 - Closed-page alerts could stay silent: the `PushHub` object kept which aircraft matched each rule only in memory, and an idle Durable Object is unloaded after 70 to 140 seconds, so most two-minute checks started empty, only learned, and sent nothing. The matches are now saved with the cooldowns (ignored once older than 10 minutes).
