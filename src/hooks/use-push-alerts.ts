@@ -111,6 +111,8 @@ export function usePushAlerts(opts: {
       return;
     }
     const sb = await getSupabase();
+    // The row of a subscription dropped because the VAPID key changed would only count toward the browser limit.
+    if (sb && r.replaced) await deleteSubscription(sb, r.replaced);
     const saved = sb ? await saveSubscription(sb, userId, r.keys) : "failed";
     if (saved !== "saved") {
       await unsubscribeBrowser();
