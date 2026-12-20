@@ -17,6 +17,7 @@ import {
   EMERGENCY_SQUAWKS,
   flightStatus,
   isEmergency,
+  squawkMeaning,
   type Aircraft,
 } from "@/lib/aircraft";
 import { airlineName } from "@/lib/airlines";
@@ -293,6 +294,9 @@ export function AircraftPanel(props: Props) {
           <span className={cn(emg && "text-destructive-text")}>
             {a.reportedSquawk ?? a.squawk ?? "—"}
           </span>
+          {!emg && squawkMeaning(a.squawk) && (
+            <span className="text-muted-foreground"> · {squawkMeaning(a.squawk)}</span>
+          )}
         </Cell>
         <Cell label="ICAO hex">{a.hex.toUpperCase()}</Cell>
         <Cell label="Registration">{a.registration ?? "—"}</Cell>
