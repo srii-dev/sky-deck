@@ -17,6 +17,7 @@ import {
   pickFresherAircraft,
   presentEmergency,
   resolveFeedNotices,
+  squawkMeaning,
   type Aircraft,
   type EmergencyObservation,
 } from "@/lib/aircraft";
@@ -259,5 +260,17 @@ describe("altitudeColor", () => {
   });
   it("keeps its colours distinct from the emergency colour", () => {
     expect(ALTITUDE_STOPS.map(([, c]) => c)).not.toContain(EMERGENCY_COLOR);
+
+describe("squawkMeaning", () => {
+  it("names the emergency codes and the common VFR and no-code squawks", () => {
+    expect(squawkMeaning("7700")).toBe("General emergency");
+    expect(squawkMeaning("1200")).toBe("VFR, North America");
+    expect(squawkMeaning("7000")).toBe("VFR, Europe");
+    expect(squawkMeaning("2000")).toBe("No code assigned yet");
+  });
+  it("says nothing about other codes or a missing one", () => {
+    expect(squawkMeaning("3401")).toBeNull();
+    expect(squawkMeaning(null)).toBeNull();
+    expect(squawkMeaning(undefined)).toBeNull();
   });
 });
