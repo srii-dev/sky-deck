@@ -32,7 +32,8 @@ export function fmtVerticalRate(fpm: number | null, u: UnitSystem): string {
 
 export function fmtHeading(deg: number | null): string {
   if (deg == null) return "—";
-  return `${String(Math.round(deg) % 360).padStart(3, "0")}°`;
+  // Wrapped into 0..359 so a negative or over-360 value never prints as "-10°" or "400°".
+  return `${String(((Math.round(deg) % 360) + 360) % 360).padStart(3, "0")}°`;
 }
 
 export function compassPoint(deg: number | null): string {
