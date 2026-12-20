@@ -312,7 +312,7 @@ Features that every flight tracker is expected to have and that the first list m
 | 23e | **Not built:** there is no user content to moderate yet (no wait reports, no feedback on our server). Moderation tools | A small private page for the owner to hide or delete crowd-sourced security wait reports and message feedback, and to see abuse counts. |
 | 23f | **Done in Phase 23 (draft):** the Terms page says what visitors can send (feedback through GitHub), how it is used and how to ask for removal. To be read by Sri. | What users may submit (wait reports, feedback), how it is used, and how to ask for removal. |
 | 23g | **Partly done in Phase 23 (draft):** the written complaints and takedown process is on the Terms page. The working private contact address is still missing; today it is the GitHub issues page. Needs Sri. Takedown and contact process | A working contact address and a written process for complaints (needed for ACARS and credits). |
-| 23h | **Partly done in Phase 23:** `/press` has a one-sentence and a paragraph description, key facts, colours, the app icon files and the credit lines. No screenshots or wordmark file yet. Press and about kit | Short description, screenshots, logo files and attribution wording. |
+| 23h | **Partly done in Phase 23:** `/press` has a one-sentence and a paragraph description, key facts, colours, the app icon files and the credit lines. Screenshots added 2026-12-20 (`public/press/`, the README images); no wordmark file yet. Press and about kit | Short description, screenshots, logo files and attribution wording. |
 
 ## Phase 15: Independence, brand and landing page
 
