@@ -28,6 +28,14 @@ function wrapper() {
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
+  // clearAllMocks keeps implementations, so put the module mock's defaults back: a test that makes pilot reports
+  // fail must not leave them failing for whichever test runs next.
+  vi.mocked(getAdvisories).mockReset();
+  vi.mocked(getAdvisories).mockImplementation(
+    async () => ({ advisories: [{ id: "s1" }], failed: [] }) as never,
+  );
+  vi.mocked(getPireps).mockReset();
+  vi.mocked(getPireps).mockImplementation(async () => ({ pireps: [{ id: "p1" }] }) as never);
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
