@@ -6,6 +6,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- Heading text: a negative or over-360 heading is wrapped into 0 to 359 (it used to print as "-10°" or "400°").
 - The map view remembered in this browser is checked field by field before it reaches MapLibre (a wrong type or out-of-range number used to be passed on and could stop the map from loading), and a longitude saved past the date line is wrapped instead of dropped.
 
 ### Added
