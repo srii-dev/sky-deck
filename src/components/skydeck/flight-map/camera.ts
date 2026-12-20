@@ -3,6 +3,7 @@ import type { Map as MLMap } from "maplibre-gl";
 
 import { panelPadding } from "@/lib/panel-padding";
 import { parseShareParams } from "@/lib/share-link";
+import { sanitizeSavedView } from "@/lib/view-storage";
 import { DEFAULT_VIEW } from "../map-config";
 import type { FlightMapProps, MapCtx } from "./types";
 
@@ -23,7 +24,7 @@ export function initialView() {
   let initial = DEFAULT_VIEW;
   try {
     const saved = localStorage.getItem("skydeck:view");
-    if (saved) initial = { ...DEFAULT_VIEW, ...JSON.parse(saved) };
+    if (saved) initial = sanitizeSavedView(JSON.parse(saved), DEFAULT_VIEW);
   } catch {
     /* ignore */
   }
