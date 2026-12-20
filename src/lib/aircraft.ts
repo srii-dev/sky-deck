@@ -73,6 +73,19 @@ export const EMERGENCY_SQUAWKS: Record<string, string> = {
   "7700": "General emergency",
 };
 
+/** Common non-emergency squawk codes, shown next to the code in the aircraft panel. Other codes mean nothing on their own. */
+const COMMON_SQUAWKS: Record<string, string> = {
+  "1200": "VFR, North America",
+  "7000": "VFR, Europe",
+  "2000": "No code assigned yet",
+};
+
+/** What a squawk code stands for: the emergency codes and a few common ones, else null. */
+export function squawkMeaning(squawk: string | null | undefined): string | null {
+  if (!squawk) return null;
+  return EMERGENCY_SQUAWKS[squawk] ?? COMMON_SQUAWKS[squawk] ?? null;
+}
+
 export function isEmergency(squawk: string | null | undefined): boolean {
   return !!squawk && squawk in EMERGENCY_SQUAWKS;
 }

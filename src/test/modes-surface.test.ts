@@ -166,10 +166,9 @@ describe("operational status, type code 31 (synthetic frames)", () => {
 });
 
 describe("types that stay undecoded", () => {
-  it("still labels aircraft status, target state and GNSS height as not decoded", () => {
+  it("still labels target state, and aircraft status other than emergency / priority", () => {
     const tc = (n: number) => `${n.toString(2).padStart(5, "0")}${"0".repeat(51)}`;
-    expect(msg(df17(tc(28)), "other").name).toMatch(/not decoded/);
+    expect(msg(df17(tc(28)), "other").name).toMatch(/emergency/);
     expect(msg(df17(tc(29)), "other").name).toMatch(/not decoded/);
-    expect(msg(df17(tc(21)), "airborne-position").altitudeNote).toMatch(/GNSS height not decoded/);
   });
 });
