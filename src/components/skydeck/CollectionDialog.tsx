@@ -22,11 +22,12 @@ import { returnFocus } from "@/lib/return-focus";
 
 /* Collection (Phase 13a to 13c): what has been opened, today's challenges and the achievements. */
 
-function Bar({ have, need }: { have: number; need: number }) {
+function Bar({ label, have, need }: { label: string; have: number; need: number }) {
   return (
     <div
       className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
       role="progressbar"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={need}
       aria-valuenow={have}
@@ -111,7 +112,7 @@ export function CollectionDialog({
                       </span>
                     )}
                   </div>
-                  <Bar have={p.have} need={p.need} />
+                  <Bar label={ch.title} have={p.have} need={p.need} />
                 </li>
               );
             })}
@@ -146,7 +147,7 @@ export function CollectionDialog({
                       />
                     )}
                   </div>
-                  {!got && <Bar have={p.have} need={p.need} />}
+                  {!got && <Bar label={a.name} have={p.have} need={p.need} />}
                 </li>
               );
             })}

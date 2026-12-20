@@ -23,11 +23,7 @@ export function SiteHeader({ className }: { className?: string }) {
   return (
     <header className={cn("border-b border-border bg-card/60", className)}>
       <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
-        <Link
-          to="/"
-          className="flex items-center gap-2"
-          aria-label={`${APP_NAME} ${APP_TAGLINE}, home`}
-        >
+        <Link to="/" className="flex items-center gap-2">
           <span className="flex size-8 items-center justify-center rounded-md border border-border bg-background/60 text-primary">
             <Plane className="size-4" aria-hidden />
           </span>
@@ -35,6 +31,8 @@ export function SiteHeader({ className }: { className?: string }) {
             {APP_NAME}
           </span>
           <span className="hidden text-xs text-muted-foreground sm:inline">{APP_TAGLINE}</span>
+          {/* Name comes from the visible words (WCAG 2.5.3); the link's job is added after them. */}
+          <span className="sr-only">, home</span>
         </Link>
         <nav aria-label="Main" className="flex items-center gap-1 text-sm">
           {NAV.map((n) => (

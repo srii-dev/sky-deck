@@ -116,14 +116,10 @@ function LayerRow({
   disabled?: boolean;
 }) {
   return (
-    <label
-      className={cn(
-        "flex items-center justify-between gap-3 py-2 text-sm",
-        disabled && "opacity-50",
-      )}
-    >
+    <label className="flex items-center justify-between gap-3 py-2 text-sm">
       <span>
-        {label}
+        {/* Only the name dims when the row is off: the hint says why, so it keeps its contrast. */}
+        <span className={cn(disabled && "opacity-50")}>{label}</span>
         {hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}
       </span>
       <Switch checked={checked} onCheckedChange={onChange} disabled={disabled ?? false} />
@@ -289,6 +285,7 @@ export function MapTools({
             </Button>
           </PopoverTrigger>
           <PopoverContent
+            aria-label="Map layers"
             align="start"
             side="right"
             collisionPadding={{ top: topInset + 8, bottom: 8, left: 8, right: 8 }}
@@ -402,7 +399,12 @@ export function MapTools({
               <Bookmark />
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" side="right" className="glass-panel w-72">
+          <PopoverContent
+            aria-label="Saved views"
+            align="start"
+            side="right"
+            className="glass-panel w-72"
+          >
             <form
               className="flex gap-2"
               onSubmit={(e) => {
