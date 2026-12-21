@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALTITUDE_STOPS,
+  ALT_FILTER_MAX,
+  EMERGENCY_COLOR,
+  GROUND_COLOR,
+  activeFilterCount,
+  airlineCode,
+  altitudeColor,
   DATA_BUSY_MESSAGE,
   DEFAULT_FILTERS,
   flightStatus,
@@ -10,6 +17,7 @@ import {
   pickFresherAircraft,
   presentEmergency,
   resolveFeedNotices,
+  squawkMeaning,
   type Aircraft,
   type EmergencyObservation,
 } from "@/lib/aircraft";
@@ -199,5 +207,72 @@ describe("units", () => {
     expect(fmtSpeed(100, "metric")).toBe("185 km/h");
     expect(fmtSpeed(100, "imperial")).toBe("115 mph");
     expect(fmtVerticalRate(1000, "metric")).toBe("+5.1 m/s");
+  });
+});
+
+describe("airlineCode", () => {
+  it("takes the three letters before the flight number, in upper case", () => {
+    expect(airlineCode("UAL130")).toBe("UAL");
+    expect(airlineCode("  dal45a ")).toBe("DAL");
+  });
+  it("gives null for registrations, short or missing callsigns", () => {
+    expect(airlineCode("N123AB")).toBeNull();
+    expect(airlineCode("AB12")).toBeNull();
+    expect(airlineCode("UALX30")).toBeNull();
+    expect(airlineCode("")).toBeNull();
+    expect(airlineCode(null)).toBeNull();
+  });
+});
+
+describe("activeFilterCount", () => {
+  it("is 0 for the defaults and counts each kind of filter once", () => {
+    expect(activeFilterCount(DEFAULT_FILTERS)).toBe(0);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, altMin: 1000, altMax: 20000 })).toBe(1);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, altMax: ALT_FILTER_MAX - 1 })).toBe(1);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, type: "B73" })).toBe(1);
+    expect(
+      activeFilterCount({
+        altMin: 500,
+        altMax: 30000,
+        type: "A32",
+        airline: "DAL",
+        hideGround: true,
+        emergencyOnly: true,
+      }),
+    ).toBe(5);
+  });
+});
+
+describe("altitudeColor", () => {
+  it("is grey on the ground or without an altitude", () => {
+    expect(altitudeColor(30000, true)).toBe(GROUND_COLOR);
+    expect(altitudeColor(null)).toBe(GROUND_COLOR);
+  });
+  it("uses the end colours below the first and above the last stop", () => {
+    expect(altitudeColor(-500)).toBe(ALTITUDE_STOPS[0]![1]);
+    expect(altitudeColor(0)).toBe(ALTITUDE_STOPS[0]![1]);
+    expect(altitudeColor(80000)).toBe(ALTITUDE_STOPS.at(-1)![1]);
+  });
+  it("hits a stop colour exactly and mixes halfway between two stops", () => {
+    expect(altitudeColor(6000)).toBe("rgb(245,166,35)");
+    // Halfway from #f5a623 (6,000 ft) to #c6e046 (14,000 ft).
+    expect(altitudeColor(10000)).toBe("rgb(222,195,53)");
+  });
+  it("keeps its colours distinct from the emergency colour", () => {
+    expect(ALTITUDE_STOPS.map(([, c]) => c)).not.toContain(EMERGENCY_COLOR);
+  });
+});
+
+describe("squawkMeaning", () => {
+  it("names the emergency codes and the common VFR and no-code squawks", () => {
+    expect(squawkMeaning("7700")).toBe("General emergency");
+    expect(squawkMeaning("1200")).toBe("VFR, North America");
+    expect(squawkMeaning("7000")).toBe("VFR, Europe");
+    expect(squawkMeaning("2000")).toBe("No code assigned yet");
+  });
+  it("says nothing about other codes or a missing one", () => {
+    expect(squawkMeaning("3401")).toBeNull();
+    expect(squawkMeaning(null)).toBeNull();
+    expect(squawkMeaning(undefined)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   BRIEF_MAX_CHARS,
@@ -20,7 +20,7 @@ import {
   type AiProvider,
   type AiProviderName,
 } from "@/lib/ai-service";
-import { getAiService, pacingSnapshot, restorePacing } from "@/lib/ai.server";
+import { getAiService, pacingSnapshot, resetAiServerState, restorePacing } from "@/lib/ai.server";
 
 function provider(name: AiProviderName, answer: string | (() => string)) {
   const p: AiProvider & { calls: number } = {
@@ -215,11 +215,14 @@ describe("prompt length rules", () => {
 
 describe("getAiService and the shared AiHub", () => {
   const g = globalThis as { __env__?: unknown };
-  // One binding for the whole file: the service is built once per provider set.
   const run = vi.fn(async () => ({ response: "local answer" }));
+  // The service, its cache, budgets and pauses live in the module: start each test from nothing so the tests do
+  // not depend on their order.
+  beforeEach(() => resetAiServerState());
   afterEach(() => {
     delete g.__env__;
-    run.mockClear();
+    run.mockReset();
+    run.mockImplementation(async () => ({ response: "local answer" }));
   });
 
   it("is null when no provider is configured", () => {

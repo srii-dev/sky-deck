@@ -1025,6 +1025,7 @@ function SkyDeck() {
             <PopoverContent
               onOpenAutoFocus={returnFocus.onOpenAutoFocus}
               align="end"
+              aria-label="Filters"
               className="glass-panel w-80"
             >
               <FiltersPanel

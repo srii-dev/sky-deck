@@ -295,6 +295,30 @@ describe("plain-English rules", () => {
     expect(q.ignored).toEqual(["purple", "sparkly"]);
   });
 
+  it("understands the kind words: light aircraft, ga, cessna and airliners", () => {
+    for (const text of ["light aircraft", "small planes", "general aviation", "ga", "cessna"]) {
+      const p = parseRuleText(text, resolve);
+      expect(p.conditions.kinds, text).toEqual(["light"]);
+      expect(p.understood, text).toContain("light aircraft");
+    }
+    const airliners = parseRuleText("airliners", resolve);
+    expect(airliners.conditions.kinds).toEqual(["narrowbody", "widebody"]);
+    expect(airliners.understood).toContain("airliners");
+  });
+
+  it("understands hijack and the air or ground words in every spelling", () => {
+    const hijack = parseRuleText("hijack", resolve);
+    expect(hijack.conditions.squawk).toBe("7500");
+    expect(hijack.understood).toContain("hijack squawk 7500");
+    expect(parseRuleText("mayday", resolve).conditions.squawk).toBe("7700");
+    for (const text of ["airborne military", "flying military", "military in the air"]) {
+      expect(parseRuleText(text, resolve).conditions.airborne, text).toBe(true);
+    }
+    for (const text of ["taxiing military", "parked military", "military on the ground"]) {
+      expect(parseRuleText(text, resolve).conditions.airborne, text).toBe(false);
+    }
+  });
+
   it("refuses text with nothing to look for and impossible ranges", () => {
     expect(parseRuleText("alert me please", resolve).ok).toBe(false);
     expect(parseRuleText("", resolve).errors).toHaveLength(1);
