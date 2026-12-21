@@ -50,6 +50,15 @@ export interface AiPacingState {
   paused: [AiProviderName, AiPause][];
 }
 
+/** Forget the service, its cache, the daily counts and the pauses. For tests, which share this module's state. */
+export function resetAiServerState(): void {
+  service = null;
+  builtWith = "";
+  briefCache.reset();
+  budgets.reset();
+  paused.clear();
+}
+
 export function pacingSnapshot(): AiPacingState {
   return { counts: budgets.snapshot(), paused: [...paused] };
 }

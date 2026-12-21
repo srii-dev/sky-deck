@@ -89,6 +89,22 @@ describe("currentSubscription", () => {
     env.getSubscription.mockResolvedValue(fakeSub());
     expect(await currentSubscription()).toEqual(KEYS);
   });
+
+  it("reads a subscription made with another VAPID key as none when the current key is given", async () => {
+    env = installPush();
+    const old = Object.assign(fakeSub(), {
+      options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(old);
+    expect(await currentSubscription("AQID")).toBeNull();
+    // Without a key (disable) the old subscription is still found, so its row can be deleted.
+    expect(await currentSubscription()).toEqual(KEYS);
+    const same = Object.assign(fakeSub(), {
+      options: { applicationServerKey: Uint8Array.from([1, 2, 3]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(same);
+    expect(await currentSubscription("AQID")).toEqual(KEYS);
+  });
 });
 
 describe("subscribeBrowser", () => {
@@ -139,6 +155,43 @@ describe("subscribeBrowser", () => {
     const r = await subscribeBrowser("AQID");
     expect(r).toEqual({ ok: true, keys: { ...KEYS, endpoint: "https://push.example/old" } });
     expect(env.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("keeps an existing subscription made with the same key", async () => {
+    env = installPush();
+    const sub = Object.assign(fakeSub("https://push.example/same"), {
+      options: { applicationServerKey: Uint8Array.from([1, 2, 3]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(sub);
+    const r = await subscribeBrowser("AQID"); // base64url of bytes 1, 2, 3
+    expect(r).toMatchObject({ ok: true, keys: { endpoint: "https://push.example/same" } });
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+    expect(env.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("replaces an existing subscription made with another (rotated) key", async () => {
+    env = installPush();
+    const old = Object.assign(fakeSub("https://push.example/old"), {
+      options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+    });
+    env.getSubscription.mockResolvedValue(old);
+    const r = await subscribeBrowser("AQID");
+    expect(old.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(env.subscribe).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ ok: true, keys: KEYS, replaced: "https://push.example/old" });
+  });
+
+  it("fails, without subscribing, if dropping the old subscription fails", async () => {
+    env = installPush();
+    const old = Object.assign(fakeSub("https://push.example/old"), {
+      options: { applicationServerKey: Uint8Array.from([9]).buffer },
+    });
+    old.unsubscribe.mockRejectedValue(new Error("nope"));
+    env.getSubscription.mockResolvedValue(old);
+    expect(await subscribeBrowser("AQID")).toEqual({ ok: false, reason: "failed" });
+    expect(env.subscribe).not.toHaveBeenCalled();
+    old.unsubscribe.mockResolvedValue(false);
+    expect(await subscribeBrowser("AQID")).toEqual({ ok: false, reason: "failed" });
   });
 
   it("fails when the push service refuses, the prompt throws, or the subscription has no keys", async () => {
@@ -310,6 +363,30 @@ describe("syncPushRules", () => {
     expect(calls[3]!.payload).toEqual([
       { rule_id: "new", name: "Rule new", conditions: { area }, enabled: true, user_id: "u1" },
     ]);
+  });
+
+  it("does not write a kept rule whose name, switch and conditions are unchanged", async () => {
+    // The database may return the condition keys in another order than the browser builds them.
+    const same = rule("same", { area, military: true });
+    const { sb, calls } = fakeSupabase((c) =>
+      c.op === "select"
+        ? {
+            data: [
+              {
+                rule_id: "same",
+                name: "Rule same",
+                enabled: true,
+                conditions: { military: true, area: { ...area } },
+              },
+              { rule_id: "edited", name: "Old name", enabled: true, conditions: { area } },
+            ],
+          }
+        : {},
+    );
+    expect(await syncPushRules(sb, "u1", [same, rule("edited", { area })])).toBe(true);
+    const updates = calls.filter((c) => c.op === "update");
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.filters).toEqual([["eq", "rule_id", "edited"]]);
   });
 
   it("only reads when the server already matches nothing to add or remove", async () => {
