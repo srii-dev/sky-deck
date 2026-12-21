@@ -62,7 +62,8 @@ export function usePushAlerts(opts: {
       setPublicKey(config.publicKey);
       if (authStatus !== "signed-in" || !userId) return setStatus("signed-out");
       if (Notification.permission === "denied") return setStatus("denied");
-      const keys = await currentSubscription();
+      // A subscription from an older VAPID key reads as none, so the switch shows "off" and enabling replaces it.
+      const keys = await currentSubscription(config.publicKey);
       const sb = await getSupabase();
       if (cancelled) return;
       const saved = keys && sb ? await isSubscriptionSaved(sb, keys.endpoint) : false;
@@ -111,6 +112,8 @@ export function usePushAlerts(opts: {
       return;
     }
     const sb = await getSupabase();
+    // The row of a subscription dropped because the VAPID key changed would only count toward the browser limit.
+    if (sb && r.replaced) await deleteSubscription(sb, r.replaced);
     const saved = sb ? await saveSubscription(sb, userId, r.keys) : "failed";
     if (saved !== "saved") {
       await unsubscribeBrowser();

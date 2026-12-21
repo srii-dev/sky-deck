@@ -5,7 +5,7 @@
 
 import { haversineNm } from "./coverage";
 import { fmtRange } from "./glide-ring";
-import { compassPoint, type UnitSystem } from "./units";
+import { compassPoint, fmtHeading, type UnitSystem } from "./units";
 
 export type LngLat = [number, number];
 
@@ -29,8 +29,8 @@ export function rulerSummary(points: LngLat[], units: UnitSystem): string | null
   const a = points[0];
   const b = points[1];
   if (!a || !b) return null;
-  const bearing = Math.round(bearingDeg(a, b)) % 360;
-  return `${fmtRange(distanceNm(a, b), units)} · ${String(bearing).padStart(3, "0")}° ${compassPoint(bearing)}`;
+  const bearing = Math.round(bearingDeg(a, b));
+  return `${fmtRange(distanceNm(a, b), units)} · ${fmtHeading(bearing)} ${compassPoint(bearing)}`;
 }
 
 /** The ruler point at an aircraft's position (Phase 22d: measure from the selected aircraft). */

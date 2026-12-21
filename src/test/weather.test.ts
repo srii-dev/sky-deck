@@ -10,6 +10,7 @@ import {
 import {
   altitudeText,
   hazardColor,
+  hazardLabel,
   parseGairmets,
   parsePireps,
   parseSigmets,
@@ -188,6 +189,23 @@ describe("advisories", () => {
     expect(hazardColor("TS")).toBe(hazardColor("CONVECTIVE"));
     expect(hazardColor("TURB-HI")).toBe(hazardColor("TURB"));
     expect(hazardColor("UNKNOWN")).toBe("#94a3b8");
+    // Every hazard group has its own colour, and case does not matter.
+    const groups = [
+      ["CONVECTIVE", "#ef4444"],
+      ["mtw", "#f59e0b"],
+      ["LLWS", "#f59e0b"],
+      ["ICE", "#22d3ee"],
+      ["FZLVL", "#22d3ee"],
+      ["M_FZLVL", "#22d3ee"],
+      ["IFR", "#a78bfa"],
+      ["MT_OBSC", "#a78bfa"],
+    ] as const;
+    for (const [hazard, colour] of groups) expect(hazardColor(hazard), hazard).toBe(colour);
+  });
+
+  it("labels hazards, and leaves an unknown one as it is", () => {
+    expect(hazardLabel("mtw")).toBe("Mountain wave");
+    expect(hazardLabel("XYZ")).toBe("XYZ");
   });
 
   it("formats altitudes", () => {

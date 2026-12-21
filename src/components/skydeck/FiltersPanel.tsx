@@ -102,12 +102,14 @@ export function FiltersPanel({ filters, onChange, aircraft, shown, units }: Prop
       </div>
 
       <div className="space-y-2">
-        <Label className="hud-label">Airline</Label>
+        <Label htmlFor="f-airline" className="hud-label">
+          Airline
+        </Label>
         <Select
           value={filters.airline || ANY}
           onValueChange={(v) => set({ airline: v === ANY ? "" : v })}
         >
-          <SelectTrigger className="data-value">
+          <SelectTrigger id="f-airline" className="data-value">
             <SelectValue placeholder="Any airline" />
           </SelectTrigger>
           <SelectContent>

@@ -32,7 +32,9 @@ export function fmtVerticalRate(fpm: number | null, u: UnitSystem): string {
 
 export function fmtHeading(deg: number | null): string {
   if (deg == null) return "—";
-  return `${String(Math.round(deg) % 360).padStart(3, "0")}°`;
+  // Wrapped into 1..360 as pilots and ATC read it: north is "360", never "000" (runway 36, "heading 360").
+  const wrapped = ((Math.round(deg) % 360) + 360) % 360 || 360;
+  return `${String(wrapped).padStart(3, "0")}°`;
 }
 
 export function compassPoint(deg: number | null): string {

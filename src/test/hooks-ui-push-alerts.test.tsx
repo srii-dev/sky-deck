@@ -120,6 +120,16 @@ describe("usePushAlerts: working out the state", () => {
     env.getSubscription.mockResolvedValue(null);
     expect((await mount()).result.current.status).toBe("off");
   });
+
+  it("is off, not on, for a subscription made with an older VAPID key even when its row is saved", async () => {
+    env.getSubscription.mockResolvedValue(
+      Object.assign(fakeSub(), {
+        options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+      }),
+    );
+    answer = (c) => (c.op === "select" ? { data: [{ endpoint: "x" }] } : {});
+    expect((await mount()).result.current.status).toBe("off");
+  });
 });
 
 describe("usePushAlerts: enable", () => {
@@ -128,6 +138,20 @@ describe("usePushAlerts: enable", () => {
     await act(() => result.current.enable());
     expect(result.current.status).toBe("on");
     expect(result.current.error).toBeNull();
+    expect(sbCalls.some((c) => c.op === "insert" && c.table === "push_subscriptions")).toBe(true);
+  });
+
+  it("deletes the saved row of a subscription dropped because the VAPID key changed", async () => {
+    const old = Object.assign(fakeSub("https://push.example/old"), {
+      options: { applicationServerKey: Uint8Array.from([9, 9, 9]).buffer },
+    });
+    const { result } = await mount();
+    // The status check at mount read no subscription; subscribing then finds the old one.
+    env.getSubscription.mockResolvedValue(old);
+    await act(() => result.current.enable());
+    expect(result.current.status).toBe("on");
+    const del = sbCalls.find((c) => c.op === "delete" && c.table === "push_subscriptions");
+    expect(del?.filters).toEqual([["eq", "endpoint", "https://push.example/old"]]);
     expect(sbCalls.some((c) => c.op === "insert" && c.table === "push_subscriptions")).toBe(true);
   });
 
