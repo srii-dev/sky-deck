@@ -230,14 +230,16 @@ test.describe("map page dialogs", () => {
   test.afterAll(async () => {
     await page?.close();
   });
-  const hasOpener = async (name: string) =>
-    (await page.getByRole("button", { name, exact: true }).count()) > 0;
+  // Only the ACARS button may be missing (the flag can be off). Any other missing opener is a failure, not a skip.
+  const lacksFlagged = async (name: string) =>
+    name === "ACARS messages" &&
+    (await page.getByRole("button", { name, exact: true }).count()) === 0;
 
   for (const name of OPENERS) {
     test(`"${name}" opens with the keyboard, closes with Escape and gives focus back`, async () => {
       test.setTimeout(60_000);
       // A build without the ACARS flag (VITE_FLAGS=-acars) has no such button.
-      test.skip(!(await hasOpener(name)), `no "${name}" button in this build`);
+      test.skip(await lacksFlagged(name), `no "${name}" button in this build`);
       // A handle, not a role locator: an open modal hides the rest of the page from the accessibility tree, so the
       // button cannot be found by role again until the dialog closes.
       const opener = (await page
@@ -304,7 +306,7 @@ test.describe("map page dialogs", () => {
       }, theme === "light");
       const problems: string[] = [];
       for (const name of OPENERS) {
-        if (!(await hasOpener(name))) continue;
+        if (await lacksFlagged(name)) continue;
         const opener = page.getByRole("button", { name, exact: true }).first();
         const controls = await opener.getAttribute("aria-controls");
         await opener.click();
@@ -312,6 +314,8 @@ test.describe("map page dialogs", () => {
           ? page.locator(`[id="${controls}"]`)
           : page.getByRole("dialog").last();
         await expect(surface).toBeVisible();
+        // The ACARS rows come from the fixture in open(): make sure they are there, so the checks measure them.
+        if (name === "ACARS messages") await expect(surface.getByText("TEST 1")).toBeVisible();
         // Let the opening animation finish: half-faded text would measure low.
         await page.waitForTimeout(400);
         for (const f of await contrastFailures(page, surface)) problems.push(`${name}: ${f}`);
