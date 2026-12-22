@@ -35,6 +35,25 @@ async function open(page: Page, path: string, theme: "dark" | "light" = "dark") 
   );
   // Never depend on live data: the browser only reaches ADS-B through our own server functions.
   await page.route("**/_serverFn/**", (route) => route.abort());
+  // The ACARS panel asks the public Airframes API straight from the browser, so serve it two invented messages: the
+  // rows (and their colours) are the same on every run and CI sends nothing to the real API.
+  await page.route("**/api.airframes.io/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify(
+        [2, 1].map((id) => ({
+          id,
+          timestamp: "2026-01-02T03:04:05.000Z",
+          tail: "N000XX",
+          flightNumber: "TST123",
+          label: "H1",
+          text: "TEST " + id,
+        })),
+      ),
+    }),
+  );
   await page.goto(path);
   // The map canvas exists only after hydration (the map is client-only), so keys pressed after it reach React.
   if (path === "/") {
@@ -211,10 +230,14 @@ test.describe("map page dialogs", () => {
   test.afterAll(async () => {
     await page?.close();
   });
+  const hasOpener = async (name: string) =>
+    (await page.getByRole("button", { name, exact: true }).count()) > 0;
 
   for (const name of OPENERS) {
     test(`"${name}" opens with the keyboard, closes with Escape and gives focus back`, async () => {
       test.setTimeout(60_000);
+      // A build without the ACARS flag (VITE_FLAGS=-acars) has no such button.
+      test.skip(!(await hasOpener(name)), `no "${name}" button in this build`);
       // A handle, not a role locator: an open modal hides the rest of the page from the accessibility tree, so the
       // button cannot be found by role again until the dialog closes.
       const opener = (await page
@@ -281,6 +304,7 @@ test.describe("map page dialogs", () => {
       }, theme === "light");
       const problems: string[] = [];
       for (const name of OPENERS) {
+        if (!(await hasOpener(name))) continue;
         const opener = page.getByRole("button", { name, exact: true }).first();
         const controls = await opener.getAttribute("aria-controls");
         await opener.click();
