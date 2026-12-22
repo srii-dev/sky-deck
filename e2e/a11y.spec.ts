@@ -176,7 +176,15 @@ for (const path of TEXT_PAGES) {
 // Dialogs and popovers on the map page
 // ---------------------------------------------------------------------------------------------------------------
 
-const OPENERS = ["Filters", "Map layers", "Saved views", "Watchlist", "Collection", "Settings"];
+const OPENERS = [
+  "Filters",
+  "Map layers",
+  "Saved views",
+  "Watchlist",
+  "Collection",
+  "ACARS messages",
+  "Settings",
+];
 
 /** Waits until the page answers quickly three times in a row: the map has finished its heavy first tile and terrain work. */
 async function waitUntilResponsive(page: Page) {
@@ -189,7 +197,7 @@ async function waitUntilResponsive(page: Page) {
   }
 }
 
-// One map page for all six: loading the 3D map is the expensive part, and on CI it renders in software, so six maps at
+// One map page for all of them: loading the 3D map is the expensive part, and on CI it renders in software, so seven maps at
 // once kept the page too busy to answer. Each dialog is opened and closed in turn on the same page.
 test.describe("map page dialogs", () => {
   test.describe.configure({ mode: "serial" });
