@@ -4,7 +4,7 @@ SkyDeck is a non-commercial hobby project. These notes are for anyone (including
 
 ## Set up
 
-Requirements: Node.js 22 (what CI uses; the unit tests also run on Node 25 and 26, whose built-in `localStorage` the test setup replaces with jsdom's) and [Bun](https://bun.sh). Windows works: the development server's cold-start errors were fixed on 2026-11-25 (dev-plan 0h).
+Requirements: Node.js 22.12 or newer (CI uses the latest 22; the tests load parse5 8, which is ES-module-only, with `require()` through jsdom, and Node 22.12 is the first 22 that allows that without a flag; the unit tests also run on Node 25 and 26, whose built-in `localStorage` the test setup replaces with jsdom's) and [Bun](https://bun.sh). Windows works: the development server's cold-start errors were fixed on 2026-11-25 (dev-plan 0h).
 
 ```sh
 bun install

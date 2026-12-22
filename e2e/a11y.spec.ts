@@ -35,6 +35,25 @@ async function open(page: Page, path: string, theme: "dark" | "light" = "dark") 
   );
   // Never depend on live data: the browser only reaches ADS-B through our own server functions.
   await page.route("**/_serverFn/**", (route) => route.abort());
+  // The ACARS panel asks the public Airframes API straight from the browser, so serve it two invented messages: the
+  // rows (and their colours) are the same on every run and CI sends nothing to the real API.
+  await page.route("**/api.airframes.io/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify(
+        [2, 1].map((id) => ({
+          id,
+          timestamp: "2026-01-02T03:04:05.000Z",
+          tail: "N000XX",
+          flightNumber: "TST123",
+          label: "H1",
+          text: "TEST " + id,
+        })),
+      ),
+    }),
+  );
   await page.goto(path);
   // The map canvas exists only after hydration (the map is client-only), so keys pressed after it reach React.
   if (path === "/") {
@@ -176,7 +195,15 @@ for (const path of TEXT_PAGES) {
 // Dialogs and popovers on the map page
 // ---------------------------------------------------------------------------------------------------------------
 
-const OPENERS = ["Filters", "Map layers", "Saved views", "Watchlist", "Collection", "Settings"];
+const OPENERS = [
+  "Filters",
+  "Map layers",
+  "Saved views",
+  "Watchlist",
+  "Collection",
+  "ACARS messages",
+  "Settings",
+];
 
 /** Waits until the page answers quickly three times in a row: the map has finished its heavy first tile and terrain work. */
 async function waitUntilResponsive(page: Page) {
@@ -189,7 +216,7 @@ async function waitUntilResponsive(page: Page) {
   }
 }
 
-// One map page for all six: loading the 3D map is the expensive part, and on CI it renders in software, so six maps at
+// One map page for all of them: loading the 3D map is the expensive part, and on CI it renders in software, so seven maps at
 // once kept the page too busy to answer. Each dialog is opened and closed in turn on the same page.
 test.describe("map page dialogs", () => {
   test.describe.configure({ mode: "serial" });
@@ -203,10 +230,16 @@ test.describe("map page dialogs", () => {
   test.afterAll(async () => {
     await page?.close();
   });
+  // Only the ACARS button may be missing (the flag can be off). Any other missing opener is a failure, not a skip.
+  const lacksFlagged = async (name: string) =>
+    name === "ACARS messages" &&
+    (await page.getByRole("button", { name, exact: true }).count()) === 0;
 
   for (const name of OPENERS) {
     test(`"${name}" opens with the keyboard, closes with Escape and gives focus back`, async () => {
       test.setTimeout(60_000);
+      // A build without the ACARS flag (VITE_FLAGS=-acars) has no such button.
+      test.skip(await lacksFlagged(name), `no "${name}" button in this build`);
       // A handle, not a role locator: an open modal hides the rest of the page from the accessibility tree, so the
       // button cannot be found by role again until the dialog closes.
       const opener = (await page
@@ -273,6 +306,7 @@ test.describe("map page dialogs", () => {
       }, theme === "light");
       const problems: string[] = [];
       for (const name of OPENERS) {
+        if (await lacksFlagged(name)) continue;
         const opener = page.getByRole("button", { name, exact: true }).first();
         const controls = await opener.getAttribute("aria-controls");
         await opener.click();
@@ -280,6 +314,8 @@ test.describe("map page dialogs", () => {
           ? page.locator(`[id="${controls}"]`)
           : page.getByRole("dialog").last();
         await expect(surface).toBeVisible();
+        // The ACARS rows come from the fixture in open(): make sure they are there, so the checks measure them.
+        if (name === "ACARS messages") await expect(surface.getByText("TEST 1")).toBeVisible();
         // Let the opening animation finish: half-faded text would measure low.
         await page.waitForTimeout(400);
         for (const f of await contrastFailures(page, surface)) problems.push(`${name}: ${f}`);
