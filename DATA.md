@@ -67,7 +67,7 @@ Nothing else about an account is stored yet. The same two lists are also kept in
 ## Sent to third parties
 
 - Map tiles and imagery are requested by the browser from OpenFreeMap, Esri and AWS (so those providers see the visitor's address and the area viewed).
-- Radar tiles and the radar index are requested by the browser from RainViewer; ACARS messages from Airframes, per aircraft on a button press and for all aircraft while the ACARS panel is open.
+- Radar tiles and the radar index are requested by the browser from RainViewer; lightning pictures from NOAA nowCOAST while that layer is on; ACARS messages from Airframes, per aircraft on a button press and for all aircraft while the ACARS panel is open.
 - Aircraft, weather, airport and route data are requested by our server, not the browser.
 - The status page (`/status`) makes our server ask adsb.lol, airplanes.live, the Aviation Weather Center, the FAA and Supabase whether they answer, at most once a minute for all visitors together. No visitor data is sent.
 - Feedback goes to the project's public GitHub issues page, under GitHub's terms; nothing is sent from the app itself.

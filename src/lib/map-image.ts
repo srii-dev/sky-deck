@@ -13,6 +13,7 @@ export interface MapImageLayers {
   terrain: boolean;
   radar: boolean;
   echoTops: boolean;
+  lightning: boolean;
   /** SIGMETs, AIRMETs or pilot reports. */
   weatherReports: boolean;
   /** Class B, C and D or special use areas. */
@@ -50,6 +51,7 @@ export function imageCredit(l: MapImageLayers): string {
   );
   if (l.radar) parts.push("Radar: RainViewer");
   if (l.echoTops) parts.push("Echo tops: Iowa Environmental Mesonet");
+  if (l.lightning) parts.push("Lightning: NOAA nowCOAST / NWS Ocean Prediction Center");
   if (l.weatherReports) parts.push("Weather: NOAA Aviation Weather Center");
   if (l.airspace) parts.push("Airspace: FAA");
   if (l.route) parts.push("Route: Virtual Radar Server standing data / adsb.lol");

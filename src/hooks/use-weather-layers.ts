@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { NO_WEATHER, type WeatherMapState } from "@/components/skydeck/weather-layers";
+import {
+  LIGHTNING_REFRESH_MS,
+  lightningTileUrl,
+  NO_WEATHER,
+  type WeatherMapState,
+} from "@/components/skydeck/weather-layers";
 import type { Viewport } from "@/components/skydeck/map-config";
 import {
   nextFrameIndex,
@@ -27,6 +32,7 @@ import type { Advisory, Pirep } from "@/lib/weather-advisories";
 export interface WeatherChoices {
   radar: boolean;
   echoTops: boolean;
+  lightning: boolean;
   advisories: boolean;
   pireps: boolean;
 }
@@ -109,6 +115,19 @@ export function useWeatherLayers(
     if (!choices.radar) setPlaying(false);
   }, [choices.radar]);
 
+  // Lightning: a new address every few minutes makes the map fetch the newest picture.
+  const [lightningUrl, setLightningUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!choices.lightning) {
+      setLightningUrl(null);
+      return;
+    }
+    const update = () => setLightningUrl(lightningTileUrl(Date.now()));
+    update();
+    const id = window.setInterval(update, LIGHTNING_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [choices.lightning]);
+
   const advisoryQuery = useQuery({
     queryKey: ["weather-advisories"],
     queryFn: () => getAdvisories(),
@@ -143,10 +162,19 @@ export function useWeatherLayers(
       ...NO_WEATHER,
       radarUrl,
       echoTops: choices.echoTops,
+      lightningUrl,
       advisories: choices.advisories ? advisories : null,
       pireps: choices.pireps ? pireps : null,
     }),
-    [radarUrl, choices.echoTops, choices.advisories, choices.pireps, advisories, pireps],
+    [
+      radarUrl,
+      choices.echoTops,
+      lightningUrl,
+      choices.advisories,
+      choices.pireps,
+      advisories,
+      pireps,
+    ],
   );
 
   return {

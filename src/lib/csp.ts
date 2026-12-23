@@ -21,6 +21,7 @@ export const CSP_CONNECT_ORIGINS = [
   // Alerts to the visitor's own Discord webhook. Must stay listed: a violation report holds the whole blocked address,
   // which works like a password, and would put it in our log.
   "https://discord.com",
+  "https://nowcoast.noaa.gov", // lightning (NOAA nowCOAST WMS)
   "https://api.airframes.io", // ACARS messages, on demand from the browser
 ] as const;
 

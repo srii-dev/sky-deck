@@ -7,7 +7,7 @@ import type { ElevationCacheEntry } from "@/lib/glide-ring";
 import { initialDelay, median, observeUpdate, type DelayState } from "@/lib/smooth-motion";
 import { applyAlertAreas } from "./alert-area-layers";
 import { applyNight } from "./night-layers";
-import { applyWeather, NO_WEATHER } from "./weather-layers";
+import { applyWeather, NO_WEATHER, watchLightning } from "./weather-layers";
 import { applyRouteAirspace, NO_ROUTE_AIRSPACE } from "./route-airspace-layers";
 import { startAnimationLoop } from "./flight-map/animation-loop";
 import { captureMap } from "./flight-map/capture";
@@ -113,6 +113,9 @@ export default function FlightMap(props: FlightMapProps) {
       }
     };
     map.on("sourcedata", onSourceData);
+    const stopLightning = watchLightning(map, (failed) =>
+      propsRef.current.onLightningFailed?.(failed),
+    );
     installRulerMouseLeave(ctx, map);
     const captureRef = propsRef.current.captureRef;
     if (captureRef) captureRef.current = () => captureMap(map);
@@ -122,6 +125,7 @@ export default function FlightMap(props: FlightMapProps) {
       stopAnimation();
       deferredScene.cancel();
       map.off("sourcedata", onSourceData);
+      stopLightning();
       stopBasemapRetryRef.current?.();
       stopBasemapRetryRef.current = null;
       map.remove();

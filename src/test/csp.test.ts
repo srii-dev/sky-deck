@@ -38,6 +38,7 @@ describe("buildCsp", () => {
       "api.rainviewer.com",
       "tilecache.rainviewer.com",
       "mesonet.agron.iastate.edu",
+      "nowcoast.noaa.gov",
       "api.airframes.io",
     ]) {
       expect(connect).toContain("https://" + host);

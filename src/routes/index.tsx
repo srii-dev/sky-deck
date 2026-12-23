@@ -182,6 +182,8 @@ function SkyDeck() {
   const [trail3d, setTrail3d] = useState(false);
   const [radarOn, setRadarOn] = useState(false);
   const [echoTopsOn, setEchoTopsOn] = useState(false);
+  const [lightningOn, setLightningOn] = useState(false);
+  const [lightningFailed, setLightningFailed] = useState(false);
   const [advisoriesOn, setAdvisoriesOn] = useState(false);
   const [pirepsOn, setPirepsOn] = useState(false);
   const [weatherPickId, setWeatherPickId] = useState<string | null>(null);
@@ -349,6 +351,7 @@ function SkyDeck() {
         if (typeof l["trail3d"] === "boolean") setTrail3d(l["trail3d"]);
         if (typeof l["radar"] === "boolean") setRadarOn(l["radar"]);
         if (typeof l["echoTops"] === "boolean") setEchoTopsOn(l["echoTops"]);
+        if (typeof l["lightning"] === "boolean") setLightningOn(l["lightning"]);
         if (typeof l["advisories"] === "boolean") setAdvisoriesOn(l["advisories"]);
         if (typeof l["pireps"] === "boolean") setPirepsOn(l["pireps"]);
         if (typeof l["routeLine"] === "boolean") setRouteOn(l["routeLine"]);
@@ -373,6 +376,7 @@ function SkyDeck() {
           trail3d,
           radar: radarOn,
           echoTops: echoTopsOn,
+          lightning: lightningOn,
           advisories: advisoriesOn,
           pireps: pirepsOn,
           routeLine: routeOn,
@@ -390,6 +394,7 @@ function SkyDeck() {
     trail3d,
     radarOn,
     echoTopsOn,
+    lightningOn,
     advisoriesOn,
     pirepsOn,
     routeOn,
@@ -674,7 +679,13 @@ function SkyDeck() {
   useShortcuts(shortcutsOn && !embed, handleShortcut);
 
   const weather = useWeatherLayers(
-    { radar: radarOn, echoTops: echoTopsOn, advisories: advisoriesOn, pireps: pirepsOn },
+    {
+      radar: radarOn,
+      echoTops: echoTopsOn,
+      lightning: lightningOn,
+      advisories: advisoriesOn,
+      pireps: pirepsOn,
+    },
     viewport,
   );
   // The clicked weather item, looked up in the current data so it disappears when its layer is off.
@@ -736,6 +747,10 @@ function SkyDeck() {
     () => (airspacePickId ? (airspace.areas?.find((a) => a.id === airspacePickId) ?? null) : null),
     [airspacePickId, airspace.areas],
   );
+  const lightningNotice =
+    lightningOn && lightningFailed
+      ? "Lightning could not be fully loaded, so none on the map does not mean none in the sky."
+      : null;
   const airspaceNotice = airspace.tooWide
     ? "Zoom in to see airspace areas."
     : airspace.failed
@@ -917,6 +932,7 @@ function SkyDeck() {
         terrain,
         radar: radarOn,
         echoTops: echoTopsOn,
+        lightning: lightningOn,
         weatherReports: advisoriesOn || pirepsOn,
         // What the map is given to draw, so nothing can be on the picture without its credit.
         airspace: !!routeAirspace.airspace?.length,
@@ -970,6 +986,7 @@ function SkyDeck() {
               onMotionDelay={setMotionDelaySec}
               onSelectedMotion={(hex, m) => setSelectedMotion({ hex, m })}
               weather={weather.state}
+              onLightningFailed={setLightningFailed}
               onWeatherPick={setWeatherPickId}
               routeAirspace={routeAirspace}
               onAirspacePick={setAirspacePickId}
@@ -1208,6 +1225,11 @@ function SkyDeck() {
               onRadar: setRadarOn,
               echoTops: echoTopsOn,
               onEchoTops: setEchoTopsOn,
+              lightning: lightningOn,
+              onLightning: (on) => {
+                setLightningFailed(false);
+                setLightningOn(on);
+              },
               advisories: advisoriesOn,
               onAdvisories: setAdvisoriesOn,
               pireps: pirepsOn,
@@ -1323,12 +1345,13 @@ function SkyDeck() {
 
       {/* Always in the page, so a screen reader announces the weather and airspace notices when they appear. */}
       <div role="status" className="sr-only">
-        {[weatherNotice, airspaceNotice].filter(Boolean).join(" ")}
+        {[weatherNotice, lightningNotice, airspaceNotice].filter(Boolean).join(" ")}
       </div>
 
       {(radarOn ||
         weatherEntry ||
         weatherNotice ||
+        lightningNotice ||
         airspaceEntry ||
         airspaceNotice ||
         replay.source ||
@@ -1345,6 +1368,11 @@ function SkyDeck() {
                   Try again
                 </Button>
               )}
+            </div>
+          )}
+          {lightningNotice && (
+            <div className="glass-panel rounded-md px-3 py-1.5 text-xs text-muted-foreground">
+              {lightningNotice}
             </div>
           )}
           {airspaceNotice && (
