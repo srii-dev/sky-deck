@@ -150,6 +150,21 @@ describe("advisories", () => {
     expect(ring[3]).toEqual(ring[0]);
   });
 
+  it("keeps a ring that crosses the date line in one piece, whichever side it starts on", () => {
+    const ringFor = (lons: number[]) => {
+      const lats = [50, 50, 55, 55, 50];
+      const coords = lons.map((lon, i) => ({ lon, lat: lats[i] }));
+      const item = { hazard: "TURB", validTimeTo: 1794177060, coords };
+      return parseSigmets([item], "isigmet", NOW)[0]?.ring.map(([lon]) => lon);
+    };
+    expect(ringFor([170, -170, -170, 170, 170])).toEqual([170, 190, 190, 170, 170]);
+    expect(ringFor([-170, 170, 170, -170, -170])).toEqual([-170, -190, -190, -170, -170]);
+    // An open ring is closed on its first point, not on the other side of the world.
+    expect(ringFor([170, -170, -170, 175])).toEqual([170, 190, 190, 175, 170]);
+    // 180 and -180 are the same meridian.
+    expect(ringFor([180, -170, -170, -180, 180])).toEqual([180, 190, 190, 180, 180]);
+  });
+
   it("keeps only the G-AIRMET slot closest to now and skips lines", () => {
     const ring = [
       { lat: "45", lon: "-120" },
