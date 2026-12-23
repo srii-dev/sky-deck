@@ -14,6 +14,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Traffic statistics (Phase 24s, the part that needs no history): Filters, Traffic statistics opens a dialog about the aircraft the map has loaded: how many are climbing, level, descending or on the ground, their heights, kinds, types and airlines, the busiest airports, the highest, fastest and oldest aircraft (click to select), and how many different aircraft the page has received since it was opened. Nothing is stored or sent.
 - Aircraft panel: the squawk cell names the common non-emergency codes next to the code (1200 VFR North America, 7000 VFR Europe, 2000 no code assigned yet).
 - Airline names (operator display and filter): about 50 more ICAO designators (regional, low-cost, Middle East, Asian, African and cargo carriers) and a test that every designator is three capital letters with a name.
 - Press kit screenshots (Phase 23h): `/press` now lists four pictures (banner, desktop map, satellite map, phone map) in `public/press/`, copies of the README images with invented test aircraft. The test checks that every picture path the page prints is a real file.

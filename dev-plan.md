@@ -444,7 +444,7 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24p | Arrival and delay predictions | Estimated arrival time and delay trends from stored history | Needs the 30-day history (9b). |
 | 24q | AR "planes overhead" | Point a phone at the sky to identify aircraft | Needs device sensors and careful accuracy notes. |
 | 24r | Overhead alerts | "A heavy jet will pass over your home" notifications | Needs web push (10f) and a saved location. |
-| 24s | Statistics pages | Busiest airports, most common types, records | Needs stored history. |
+| 24s | **Partly built:** a Traffic statistics dialog for the aircraft loaded now and this page session (Filters, Traffic statistics). Not built: anything over days or weeks, which needs stored history (9b). Statistics pages | Busiest airports, most common types, records | Needs stored history. |
 | 24t | Aircraft type encyclopedia | Type pages with specifications and photos | Needs an open source with a clear licence. |
 | 24u | Chat bot and calendar integrations | Discord or Telegram alerts, calendar feeds for watched flights |  |
 | 24v | Public API for others | Read-only API for hobby projects | Only with strong rate limits; check provider terms first. |

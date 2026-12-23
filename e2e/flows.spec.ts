@@ -698,3 +698,35 @@ test(
     await expect(sheet.getByText("Ground speed", { exact: true }).first()).toBeHidden();
   },
 );
+
+test("Traffic statistics count the loaded aircraft, and a record selects its aircraft", async ({
+  page,
+}) => {
+  await openMap(page);
+  await expect(count(page, `${COUNT} ac`)).toBeVisible();
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await filters.click();
+  await page.getByRole("button", { name: "Traffic statistics" }).click();
+  const dialog = page.getByRole("dialog", { name: "Traffic statistics" });
+  await expect(dialog).toContainText(new RegExp(`Aircraft\\s*${COUNT}|${COUNT}\\s*Aircraft`));
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Helicopter" })).toContainText("1");
+  await expect(dialog).toContainText(`${COUNT} different aircraft received`);
+  for (const light of [false, true]) {
+    await page.evaluate((l) => document.documentElement.classList.toggle("light", l), light);
+    await page.waitForTimeout(400); // the opening animation or the theme change: a mix of both would measure low
+    expect(await contrastFailures(page, dialog)).toEqual([]);
+    expect(await smallTargets(page, dialog)).toEqual([]);
+    expect(await hoverContrastFailures(page, dialog)).toEqual([]);
+  }
+
+  // Escape gives focus back to the Filters button, whose popover closed when the dialog opened.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(filters).toBeFocused();
+
+  await filters.click();
+  await page.getByRole("button", { name: "Traffic statistics" }).click();
+  await dialog.getByRole("button", { name: /^Highest/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(heading(page, "SKD303")).toBeVisible();
+});
