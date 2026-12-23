@@ -145,8 +145,11 @@ export async function hoverContrastFailures(page: Page, root: Locator, limit = 3
       .then(() => true)
       .catch(() => false);
     if (!hovered) continue;
-    // Colour transitions are 150 ms; wait them out so the hover colours are the ones measured.
-    await page.waitForTimeout(200);
+    // End the colour transitions, so the hover colours are the ones measured. Waiting out their 150 ms was not enough on
+    // a busy CI machine, which draws frames late: half-way colours measured too low.
+    await page.evaluate(() => {
+      for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+    });
     for (const f of await c.evaluate(measureContrast).catch(() => [] as string[]))
       out.push(`on hover: ${f}`);
   }

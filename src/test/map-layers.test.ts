@@ -7,6 +7,7 @@ import {
   circleRing,
   destinationPoint,
 } from "@/components/skydeck/alert-area-layers";
+import { trailFeatures } from "@/components/skydeck/flight-map/trail";
 import { applyNight, NIGHT_IDS, nightCollection } from "@/components/skydeck/night-layers";
 import {
   airspaceCollection,
@@ -95,6 +96,14 @@ describe("alert area layers", () => {
     ]);
   });
 
+  it("keeps a circle across the date line together, from either side", () => {
+    for (const lon of [179.5, -179.5]) {
+      const lons = circleRing({ ...area, lat: 0, lon }, 16).map((p) => p[0]);
+      expect(Math.min(...lons)).toBeCloseTo(lon - 1, 1);
+      expect(Math.max(...lons)).toBeCloseTo(lon + 1, 1);
+    }
+  });
+
   it("adds once under the given layer, updates the data, and removes it all", () => {
     const m = fakeMap([TOP]);
     applyAlertAreas(m.map, [{ id: "a", area }], TOP.id);
@@ -114,6 +123,26 @@ describe("alert area layers", () => {
     m.raw._removed = true;
     applyAlertAreas(m.map, [{ id: "a", area }]);
     expect(m.sources.size).toBe(0);
+  });
+});
+
+describe("trail features", () => {
+  it("goes the short way across the date line, flat and in 3D", () => {
+    const at = (lon: number, t: number) => ({ lat: 40, lon, altFt: 30000, onGround: false, t });
+    for (const [from, to, end] of [
+      [179.9, -179.9, 180.1],
+      [-179.9, 179.9, -180.1],
+    ] as const) {
+      const f = trailFeatures([at(from, 1), at(to, 2)]);
+      const line = f.lines.features[0]!.geometry as GeoJSON.LineString;
+      expect(line.coordinates[0]![0]).toBe(from);
+      expect(line.coordinates[1]![0]).toBeCloseTo(end, 6);
+      for (const c of [f.ribbons, f.curtains]) {
+        const ring = (c.features[0]!.geometry as GeoJSON.Polygon).coordinates[0]!;
+        const lons = ring.map((p) => p[0]!);
+        expect(Math.max(...lons) - Math.min(...lons)).toBeLessThan(1);
+      }
+    }
   });
 });
 

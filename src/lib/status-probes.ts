@@ -100,7 +100,7 @@ export function buildProbes(env: Record<string, string | undefined>): Probe[] {
 export type FetchLike = (
   url: string,
   init: { headers?: Record<string, string>; signal: AbortSignal },
-) => Promise<{ status: number; ok: boolean }>;
+) => Promise<{ status: number; ok: boolean; body?: { cancel(): Promise<void> } | null }>;
 
 /** Run one probe. Never throws. */
 export async function runProbe(
@@ -128,6 +128,8 @@ export async function runProbe(
     if (probe.request.headers) init.headers = probe.request.headers;
     const res = await fetchFn(probe.request.url, init);
     const ms = Math.max(0, now() - start);
+    // Only the status matters. An unread body keeps its connection open, and a Worker has only a few.
+    void res.body?.cancel().catch(() => undefined);
     if (res.ok) {
       return {
         ...base,

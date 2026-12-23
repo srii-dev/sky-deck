@@ -85,9 +85,12 @@ export interface TextGenerator {
   }): Promise<{ text: string; provider: AiProviderName }>;
 }
 
-/** Per-message headline cache key: Airframes ids are global, the text hash guards against a reused id. */
+/**
+ * Per-message headline cache key: the id and exactly what the model is shown. Every field comes from the visitor, so a
+ * key without the flight or route would let a real message sent with false details plant its headline for everyone.
+ */
 export function briefCacheKey(m: AcarsAiInput): Promise<string> {
-  return cacheKey("acars-brief-msg", m.id + "\u0000" + m.text);
+  return cacheKey("acars-brief-msg", m.id + "\u0000" + describeOne(m, 1));
 }
 
 /**

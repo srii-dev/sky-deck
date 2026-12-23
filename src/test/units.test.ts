@@ -42,6 +42,16 @@ describe("units", () => {
     expect(fmtVerticalRate(-1200, "metric")).toBe("-6.1 m/s");
   });
 
+  it("never puts a sign on a value that rounds to zero", () => {
+    expect(fmtAltitude(-1, "metric")).toBe("0 m");
+    expect(fmtAltitude(-0.4, "aviation")).toBe("0 ft");
+    expect(fmtAltitude(-100, "metric")).toBe("-30 m");
+    for (const fpm of [-5, 5]) expect(fmtVerticalRate(fpm, "metric")).toBe("0.0 m/s");
+    for (const fpm of [-0.4, 0.4]) expect(fmtVerticalRate(fpm, "aviation")).toBe("0 ft/min");
+    expect(fmtVerticalRate(64, "metric")).toBe("+0.3 m/s");
+    expect(fmtVerticalRate(-64, "metric")).toBe("-0.3 m/s");
+  });
+
   it("pads headings to three digits and wraps them into 1 to 360 (north is 360, never 000)", () => {
     expect(fmtHeading(5)).toBe("005°");
     expect(fmtHeading(0)).toBe("360°");

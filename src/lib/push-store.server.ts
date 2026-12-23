@@ -15,7 +15,11 @@ export interface PushStoreConfig {
 
 type Fetch = typeof fetch;
 
-const ROW_LIMIT = 2000;
+/**
+ * Rows one read asks for. Never above the Supabase project's "Max rows" setting (1000 by default): that cuts an answer
+ * without saying so, and an answer shorter than this limit is taken for the whole table.
+ */
+const ROW_LIMIT = 1000;
 /** A slow database must not hold the check past the next cron run. */
 const STORE_TIMEOUT_MS = 10_000;
 
@@ -30,10 +34,17 @@ async function getRows<T>(c: PushStoreConfig, path: string, f: Fetch): Promise<T
   });
   if (!res.ok) throw new Error(`push store read failed (${res.status})`);
   const data = (await res.json()) as unknown;
-  return Array.isArray(data) ? (data as T[]) : [];
+  const rows = Array.isArray(data) ? (data as T[]) : [];
+  // The table name only: the rest of the path can hold user ids.
+  if (rows.length >= ROW_LIMIT)
+    console.warn(`[push-store] ${path.split("?")[0]}: row limit reached, later rows were not read`);
+  return rows;
 }
 
-/** Every saved browser, then the switched-on rules (oldest first, so the caps keep the same rules each time). */
+/**
+ * Every saved browser, then the switched-on rules (longest unchanged first, so the caps keep the same rules each
+ * time; rules saved together share one time, so the key decides between them).
+ */
 export async function loadPushData(
   c: PushStoreConfig,
   f: Fetch = fetch,
@@ -46,7 +57,7 @@ export async function loadPushData(
   if (subs.length === 0) return { subs, rules: [] };
   const rules = await getRows<PushRuleRow>(
     c,
-    `push_rules?select=user_id,rule_id,name,conditions&enabled=eq.true&order=updated_at.asc&limit=${ROW_LIMIT}`,
+    `push_rules?select=user_id,rule_id,name,conditions&enabled=eq.true&order=updated_at.asc,user_id.asc,rule_id.asc&limit=${ROW_LIMIT}`,
     f,
   );
   return { subs, rules };
