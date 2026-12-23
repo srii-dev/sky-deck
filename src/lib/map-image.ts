@@ -72,7 +72,7 @@ export function imageTime(info: Pick<MapImageInfo, "at" | "replay">): string {
 }
 
 export function imageFilename(info: MapImageInfo): string {
-  const name = info.aircraft?.callsign ?? info.aircraft?.registration ?? "map";
+  const name = info.aircraft?.callsign || info.aircraft?.registration || "map";
   const stamp = info.at.toISOString().slice(0, 16).replace(/[-:]/g, "");
   return `skydeck-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${stamp}Z.png`;
 }

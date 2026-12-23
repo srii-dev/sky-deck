@@ -92,6 +92,9 @@ describe("the file", () => {
   it("has a safe name", () => {
     expect(imageFilename(INFO)).toBe("skydeck-baw123-20261223T0405Z.png");
     expect(imageFilename({ ...INFO, aircraft: null })).toBe("skydeck-map-20261223T0405Z.png");
+    expect(imageFilename({ ...INFO, aircraft: { ...INFO.aircraft!, callsign: "" } })).not.toContain(
+      "skydeck--",
+    );
     expect(imageFilename({ ...INFO, aircraft: { ...INFO.aircraft!, callsign: "../X Y" } })).toBe(
       "skydeck--x-y-20261223T0405Z.png",
     );
