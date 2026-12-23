@@ -198,6 +198,24 @@ describe("getFlightRoute", () => {
     expect(server.getJson).toHaveBeenCalledTimes(1);
   });
 
+  it("limits new lookups per visitor with an uncached error, not with a lasting 'no route'", async () => {
+    server.getJson.mockResolvedValue({ _airports: [logan, heathrow] });
+    for (let i = 0; i < 120; i++) await call("LIM" + i);
+    server.headers = [];
+
+    await expect(call("LIM120")).rejects.toThrow("Too many route lookups");
+    expect(server.headers.at(-1)).toEqual(NO_STORE);
+    expect(server.getJson).toHaveBeenCalledTimes(120);
+    // A cached route still answers, and so does another visitor or the same one a minute later.
+    await expect(call("LIM0")).resolves.toMatchObject({ origin: { iata: "BOS" } });
+    const limited = server.ip;
+    newVisitor();
+    await expect(call("LIM120")).resolves.toMatchObject({ origin: { iata: "BOS" } });
+    server.ip = limited;
+    vi.advanceTimersByTime(60_000);
+    await expect(call("LIM121")).resolves.toMatchObject({ origin: { iata: "BOS" } });
+  });
+
   it("retries after a minute when the source failed, and tells browsers not to cache", async () => {
     server.getJson.mockRejectedValueOnce(Object.assign(new Error("HTTP 503"), { status: 503 }));
     await expect(call("ERR1")).resolves.toBeNull();

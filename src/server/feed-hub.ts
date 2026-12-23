@@ -22,7 +22,11 @@ export class FeedHub extends DurableObject {
   private readonly stream = new FeedStreamHub({
     load: (lat, lon, r) => this.load(lat, lon, r),
     schedule: (ms) => {
-      void this.ctx.storage.setAlarm(Date.now() + ms).catch(() => undefined);
+      // Without the alarm nothing would refresh the open streams any more, so a plain timer does that one tick; the
+      // tick then asks for an alarm again.
+      void this.ctx.storage.setAlarm(Date.now() + ms).catch(() => {
+        setTimeout(() => void this.stream.tick(), ms);
+      });
     },
     unschedule: () => {
       void this.ctx.storage.deleteAlarm().catch(() => undefined);

@@ -19,7 +19,7 @@ export interface Advisory {
   /** Plain-English hazard name. */
   label: string;
   severity: Severity;
-  /** Polygon ring as [lon, lat] pairs, closed. */
+  /** Polygon ring as [lon, lat] pairs, closed. Longitudes run past 180 where the area crosses the date line. */
   ring: [number, number][];
   baseFt: number | null;
   topFt: number | null;
@@ -132,7 +132,13 @@ function toRing(coords: unknown): [number, number][] | null {
     const lon = typeof r["lon"] === "string" ? Number(r["lon"]) : num(r["lon"]);
     if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
-    ring.push([lon, lat]);
+    // Follow the previous point across the date line (170 then -170 becomes 190), or the map draws the area as a
+    // band around the world. MapLibre accepts longitudes past 180 and draws both sides.
+    const prevLon = ring[ring.length - 1]?.[0] ?? lon;
+    let x = lon;
+    while (x - prevLon > 180) x -= 360;
+    while (x - prevLon < -180) x += 360;
+    ring.push([x, lat]);
   }
   if (ring.length < 3) return null;
   const first = ring[0];
