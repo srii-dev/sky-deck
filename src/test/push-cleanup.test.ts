@@ -1,5 +1,5 @@
 import { createECDH } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   CLEANUP_MAX_DELETES,
@@ -32,7 +32,9 @@ function fakeDb(initialSubs: { user_id?: unknown; endpoint?: string }[], rules: 
         subs = subs.filter((s) => `eq.${String(s.user_id)}` !== u.searchParams.get("user_id"));
       return new Response(null, { status: 204 });
     }
-    return Response.json(u.pathname.endsWith("/push_subscriptions") ? subs : rules);
+    // Like Supabase: never more than 1000 rows, whatever `limit` asks for, and nothing says the answer was cut.
+    const rows = u.pathname.endsWith("/push_subscriptions") ? subs : rules;
+    return Response.json(rows.slice(0, Math.min(1000, Number(u.searchParams.get("limit")))));
   };
   return { f: f as typeof fetch, calls, deletes: () => calls.filter((c) => c.method === "DELETE") };
 }
@@ -103,10 +105,16 @@ describe("cleanupPushData", () => {
   });
 
   it("never judges from a partial list of browsers", async () => {
-    const full = Array.from({ length: 2000 }, () => ({ user_id: uid(1), ...ok }));
-    const db = fakeDb(full, [{ user_id: uid(9) }]);
+    // User 9 has a browser, but past the rows one answer can hold.
+    const full = Array.from({ length: 1200 }, () => ({ user_id: uid(1), ...ok }));
+    const db = fakeDb([...full, { user_id: uid(9), ...ok }], [{ user_id: uid(9) }]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(await cleanupPushData(C, NOW, db.f)).toMatchObject({ skipped: true, orphanUsers: 0 });
     expect(db.deletes()).toEqual([]);
+    expect(warn.mock.calls).toEqual([
+      ["[push-store] push_subscriptions: row limit reached, later rows were not read"],
+    ]);
+    warn.mockRestore();
   });
 
   it("ignores rows without a well-formed user id, so nothing odd reaches the URL", async () => {
@@ -118,10 +126,12 @@ describe("cleanupPushData", () => {
   it("spends a bounded number of delete requests in one night", async () => {
     const rules = Array.from({ length: 1000 }, (_, i) => ({ user_id: uid(i + 1) }));
     const db = fakeDb([], rules);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const report = await cleanupPushData(C, NOW, db.f);
     // Deletes and the re-reads before them share the cap.
     expect(db.calls.length - 2).toBeLessThanOrEqual(CLEANUP_MAX_DELETES);
     expect(report.orphanUsers).toBe(db.deletes().length * 20);
+    warn.mockRestore();
   });
 
   it("fails loudly when the database refuses, so the cron logs it", async () => {

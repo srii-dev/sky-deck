@@ -268,6 +268,44 @@ describe("plain-English rules", () => {
     expect(parseRuleText("small planes near JFK", resolve).conditions.kinds).toEqual(["light"]);
   });
 
+  it("does not take the word after 'flight' or 'callsign' as a callsign when it is part of the rule", () => {
+    const cond = (text: string) => parseRuleText(text, resolve).conditions;
+    const jfk = { lat: 40.6413, lon: -73.7781, label: "JFK" };
+    expect(cond("any flight below 5000 ft")).toEqual({ altMaxFt: 5000 });
+    expect(cond("flight above 30000 ft within 40 nm of JFK")).toEqual({
+      altMinFt: 30000,
+      area: { ...jfk, radiusNm: 40 },
+    });
+    expect(cond("airborne flight over JFK")).toEqual({
+      airborne: true,
+      area: { ...jfk, radiusNm: 25 },
+    });
+    expect(cond("callsign below 5000 ft")).toEqual({ altMaxFt: 5000 });
+    expect(cond("flight squawk 7700")).toEqual({ squawk: "7700" });
+    expect(cond("flight low over JFK")).toEqual({ area: { ...jfk, radiusNm: 25 } });
+    const ual = parseRuleText("UAL flight under 10000", resolve);
+    expect(ual.conditions).toEqual({ altMaxFt: 10000 });
+    expect(ual.ignored).toEqual(["ual"]);
+    // Ordinary words and bare numbers are listed as not understood.
+    expect(parseRuleText("military flight landing", resolve).ignored).toEqual(["landing"]);
+    expect(parseRuleText("military flight 5 miles away", resolve).ignored).toEqual(["5", "away"]);
+  });
+
+  it("still takes a real callsign after 'flight' or 'callsign'", () => {
+    for (const [text, prefix] of [
+      ["flight UAL below 5000 ft", "UAL"],
+      ["flight BA", "BA"],
+      ["flight number DLH", "DLH"],
+      ["any flight BAW123.", "BAW123"],
+      ["callsign RCH", "RCH"],
+      ["callsign DUKE", "DUKE"],
+      ["callsign is RCH", "RCH"],
+      ["callsign prefix RCH", "RCH"],
+    ] as const) {
+      expect(parseRuleText(text, resolve).conditions.callsignPrefix, text).toBe(prefix);
+    }
+  });
+
   it("understands altitude ranges and units", () => {
     expect(parseRuleText("between 1k and 3k", resolve).conditions).toMatchObject({
       altMinFt: 1000,
@@ -278,6 +316,91 @@ describe("plain-English rules", () => {
     expect(miles.conditions.area?.radiusNm).toBeCloseTo(8.7, 1);
     const km = parseRuleText("military within 100 km of JFK", resolve);
     expect(km.conditions.area?.radiusNm).toBeCloseTo(54, 0);
+  });
+
+  it("keeps the decimal point in numbers and drops the full stop at the end", () => {
+    const alt = (text: string) => parseRuleText(text, resolve).conditions.altMaxFt;
+    const radius = (text: string) => parseRuleText(text, resolve).conditions.area?.radiusNm;
+    expect(alt("below 2.5k")).toBe(2500);
+    expect(alt("below 2.5k.")).toBe(2500);
+    expect(alt("below 5,000.")).toBe(5000);
+    expect(alt("below 2,5k")).toBe(2500);
+    expect(alt("below 10.000 ft")).toBe(10000);
+    expect(radius("within 12.5 nm of JFK.")).toBe(12.5);
+    expect(radius("within 12,5 nm of JFK")).toBe(12.5);
+    expect(radius("within 12.5 miles of JFK")).toBeCloseTo(10.9, 1);
+    // Smaller than the smallest area: said, not turned into 5 nm.
+    for (const text of ["within 0.5 nm of JFK", "within .5 nm of JFK"]) {
+      const p = parseRuleText(text, resolve);
+      expect(p.ok, text).toBe(false);
+      expect(p.errors[0], text).toContain("radius");
+    }
+  });
+
+  it("understands a number joined to its unit", () => {
+    const p = parseRuleText("heavy below 5000ft within 40nm of JFK", resolve);
+    expect(p.ok).toBe(true);
+    expect(p.name).toBe("heavy jet, below 5,000 ft, within 40 nm of JFK");
+    expect(p.ignored).toEqual([]);
+    expect(parseRuleText("below 1.5kft.", resolve).conditions.altMaxFt).toBe(1500);
+    const radius = (text: string) => parseRuleText(text, resolve).conditions.area?.radiusNm;
+    expect(radius("within 100km of JFK")).toBeCloseTo(54, 0);
+    expect(radius("within 10mi of JFK")).toBeCloseTo(8.7, 1);
+    for (const text of ["between 1000ft and 3kft", "between 1,000 ft and 3,000 ft"]) {
+      expect(parseRuleText(text, resolve).conditions, text).toEqual({
+        altMinFt: 1000,
+        altMaxFt: 3000,
+      });
+    }
+  });
+
+  it("lists numbers it did not use", () => {
+    const ignored = (text: string) => parseRuleText(text, resolve).ignored;
+    expect(ignored("military less than 5000 ft")).toEqual(["5000"]);
+    expect(ignored("squawk 7500 or 7600")).toEqual(["7600"]);
+    expect(ignored("any 747 near JFK")).toEqual(["747"]);
+  });
+
+  it("lists a second squawk, callsign, area or air-ground state it cannot hold", () => {
+    for (const [text, conditions, ignored] of [
+      ["hijack or emergency", { squawk: "7500" }, ["emergency"]],
+      ["callsign UAL or callsign DAL", { callsignPrefix: "UAL" }, ["dal"]],
+      ["airborne or on the ground", { airborne: true }, ["ground"]],
+    ] as const) {
+      const p = parseRuleText(text, resolve);
+      expect(p.conditions, text).toEqual(conditions);
+      expect(p.understood, text).toHaveLength(1);
+      expect(p.ignored, text).toEqual(ignored);
+    }
+    const areas = parseRuleText("within 40 nm of JFK and near new york", resolve);
+    expect(areas.name).toBe("within 40 nm of JFK");
+    expect(areas.ignored).toEqual(["york"]);
+    // Saying the same thing twice is fine.
+    expect(parseRuleText("emergency squawk 7700", resolve).ignored).toEqual([]);
+  });
+
+  it("does not read a distance, a speed or metres as a height in feet", () => {
+    for (const text of [
+      "military under 10 miles from JFK",
+      "military under 10mi from JFK",
+      "military below 1500 m",
+      "military below 5 thousand feet",
+      "military over 500 knots",
+      "military between 5 and 10 miles of JFK",
+    ]) {
+      const p = parseRuleText(text, resolve);
+      expect(p.conditions, text).toEqual({ military: true });
+      expect(p.ignored.length, text).toBeGreaterThan(1);
+    }
+  });
+
+  it("refuses an altitude that a saved rule cannot hold", () => {
+    const p = parseRuleText("military above 70000 ft", resolve);
+    expect(p.ok).toBe(false);
+    expect(p.errors).toEqual(["The altitude must be at most 60,000 ft."]);
+    const top = parseRuleText("military above FL600", resolve);
+    expect(top.ok).toBe(true);
+    expect(cleanConditions(top.conditions)).toEqual(top.conditions);
   });
 
   it("uses a default radius for 'near'", () => {

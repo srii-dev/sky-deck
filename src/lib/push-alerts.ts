@@ -7,6 +7,7 @@ import {
   MAX_ALERT_RULES,
   MAX_RULE_NAME,
   RULE_COOLDOWN_MS,
+  RULE_MAX_SEEN_POS_S,
   type AlertRule,
   type RuleAircraft,
   type RuleEvent,
@@ -31,10 +32,21 @@ export const MAX_PUSH_SENDS = 20;
 export const MAX_PUSH_PER_USER = 3;
 /** Pushes one user's alerts may use in one check, over all their browsers. */
 export const MAX_PUSH_SENDS_PER_USER = 6;
-/** Subscriptions per user (the database allows the same). */
+/**
+ * Browsers served at the same time: one after another, a push service that hangs (10 s each) could hold the check past
+ * the next cron run. Workers allow 6 open connections at once; more would wait while their time already runs.
+ */
+export const MAX_PUSH_PARALLEL = 6;
+/** Subscriptions per user (the database allows the same). Not above MAX_PUSH_SENDS_PER_USER: each gets a message. */
 export const MAX_PUSH_SUBSCRIPTIONS = 5;
 /** How long a push service may hold an alert for a device that is offline: older news is no use. */
 export const PUSH_TTL_S = 15 * 60;
+/**
+ * A feed answer older than this counts as not loaded. The shared feed may answer with a saved copy (up to an hour old
+ * with the provider key), and the copy's age is part of every `seenPos`: near the rules' age limit no aircraft matches
+ * any more, which would look as if all of them had left. A third of that limit leaves room for the reports' own age.
+ */
+export const MAX_PUSH_FEED_AGE_MS = (RULE_MAX_SEEN_POS_S * 1000) / 3;
 /** Extra margin around an area before the circle is snapped, so the snapped centre still covers its edge. */
 const CIRCLE_MARGIN_NM = 3;
 
@@ -176,7 +188,8 @@ export interface PushEvent extends RuleEvent {
 
 /**
  * Run the rules over the loaded circles. A circle that failed to load (absent from `feeds`) keeps its rules'
- * previous matches, so a provider hiccup neither alerts again for every aircraft nor forgets them.
+ * previous matches, so a provider hiccup neither alerts again for every aircraft nor forgets them. A rule whose
+ * circle has not loaded yet has no matches, so its first loaded check only learns.
  */
 export function evaluatePushRules(
   state: RuleState,
@@ -247,8 +260,14 @@ function eventUrl(e: PushEvent): string {
   return q ? "/?" + q : "/";
 }
 
-/** Notifications per user: at most MAX_PUSH_PER_USER, the rest folded into one "and N more" line. */
-export function messagesByUser(events: readonly PushEvent[]): Map<string, PushMessage[]> {
+/**
+ * Notifications per user: at most MAX_PUSH_PER_USER, and no more than all of the user's browsers can get inside
+ * MAX_PUSH_SENDS_PER_USER; the rest is folded into one "and N more" line. So every browser hears about everything.
+ */
+export function messagesByUser(
+  events: readonly PushEvent[],
+  subscriptions: PushPlan["subscriptions"] = new Map(),
+): Map<string, PushMessage[]> {
   const grouped = new Map<string, PushEvent[]>();
   for (const e of events) {
     if (!e.userId) continue;
@@ -258,7 +277,9 @@ export function messagesByUser(events: readonly PushEvent[]): Map<string, PushMe
   }
   const out = new Map<string, PushMessage[]>();
   for (const [user, list] of grouped) {
-    const msgs: PushMessage[] = list.slice(0, MAX_PUSH_PER_USER).map((e) => ({
+    const browsers = subscriptions.get(user)?.length || 1;
+    const max = Math.min(MAX_PUSH_PER_USER, Math.floor(MAX_PUSH_SENDS_PER_USER / browsers));
+    const msgs: PushMessage[] = list.slice(0, max).map((e) => ({
       title: e.title.slice(0, 80),
       body: e.detail.slice(0, 120),
       tag: "rule-" + e.ruleId.slice(e.ruleId.indexOf(":") + 1) + (e.hex ? "-" + e.hex : ""),
@@ -346,8 +367,10 @@ export function restoreCooldowns(saved: unknown): RuleState {
 
 export interface PushCheckDeps {
   loadData(): Promise<{ subs: PushSubscriptionRow[]; rules: PushRuleRow[] }>;
-  /** The shared feed for one circle; an answer with `error` counts as not loaded. */
-  loadFeed(circle: PushCircle): Promise<{ aircraft: Aircraft[]; error?: string | undefined }>;
+  /** The shared feed for one circle; an answer with `error`, or older than MAX_PUSH_FEED_AGE_MS, counts as not loaded. */
+  loadFeed(
+    circle: PushCircle,
+  ): Promise<{ aircraft: Aircraft[]; error?: string | undefined; ageMs?: number | undefined }>;
   /** Encrypt and send one push; returns the push service's HTTP status. */
   send(sub: PushSubscriptionKeys, message: PushMessage): Promise<number>;
   deleteSubscription(userId: string, endpoint: string): Promise<void>;
@@ -357,6 +380,7 @@ export interface PushCheckDeps {
 export interface PushCheckReport {
   rules: number;
   circles: number;
+  /** Circles not judged: the feed gave an error or only a copy too old to use. */
   circlesFailed: number;
   skipped: number;
   events: number;
@@ -399,7 +423,7 @@ export async function runPushCheck(
     plan.circles.map(async (c) => {
       try {
         const r = await deps.loadFeed(c);
-        if (r.error) report.circlesFailed += 1;
+        if (r.error || (r.ageMs ?? 0) > MAX_PUSH_FEED_AGE_MS) report.circlesFailed += 1;
         else feeds.set(c.key, r.aircraft);
       } catch {
         report.circlesFailed += 1;
@@ -411,53 +435,70 @@ export async function runPushCheck(
   report.events = result.events.length;
   let budget = MAX_PUSH_SENDS;
   const retry = new Set<string>();
-  for (const [userId, messages] of messagesByUser(result.events)) {
-    const targets = plan.subscriptions.get(userId) ?? [];
-    // One user (many browsers, or broken ones) can never use up the whole check.
-    let userBudget = MAX_PUSH_SENDS_PER_USER;
-    let delivered = false;
-    // Worth trying again next check: the budget ran out, or a push service had a passing problem (5xx, 429,
-    // network). Other refusals (400, 403, 413) would fail the same way again.
-    let transient = false;
-    for (const sub of targets) {
-      let gone = false;
-      for (const m of messages) {
-        if (gone) break;
-        if (budget <= 0 || userBudget <= 0) {
-          transient = true;
-          break;
+  const delivered = new Set<string>();
+  // Worth trying again next check: a push service had a passing problem (5xx, 429, network). Other refusals
+  // (400, 401, 403, 413) would fail the same way again.
+  const transient = new Set<string>();
+
+  /** One browser's messages, one after another. Their sends are already taken from the budget. */
+  const sendAll = async (userId: string, sub: PushSubscriptionKeys, messages: PushMessage[]) => {
+    let gone = false;
+    let left = messages.length;
+    for (const m of messages) {
+      left -= 1;
+      try {
+        const status = await deps.send(sub, m);
+        if (status >= 200 && status < 300) {
+          report.sent += 1;
+          delivered.add(userId);
+          continue;
         }
-        budget -= 1;
-        userBudget -= 1;
-        try {
-          const status = await deps.send(sub, m);
-          if (status >= 200 && status < 300) {
-            report.sent += 1;
-            delivered = true;
-          } else {
-            report.failed += 1;
-            gone = isGoneStatus(status);
-            if (status === 429 || status >= 500) transient = true;
-          }
-        } catch {
-          report.failed += 1;
-          transient = true;
+        report.failed += 1;
+        if (status === 429 || status >= 500) {
+          transient.add(userId);
+          continue;
         }
-      }
-      if (gone && budget > 0) {
-        budget -= 1;
-        try {
-          await deps.deleteSubscription(userId, sub.endpoint);
-          report.removed += 1;
-        } catch {
-          /* tried again after the next failed push */
-        }
+        // Refused for good: this browser's other messages would be too. It is only deleted when the push service
+        // says it is gone; a 403 can also mean our own keys are wrong, and would delete everyone's browsers.
+        gone = isGoneStatus(status);
+        break;
+      } catch {
+        report.failed += 1;
+        transient.add(userId);
       }
     }
-    if (!delivered && transient) retry.add(userId);
+    budget += left;
+    if (gone && budget > 0) {
+      budget -= 1;
+      try {
+        await deps.deleteSubscription(userId, sub.endpoint);
+        report.removed += 1;
+      } catch {
+        /* tried again after the next failed push */
+      }
+    }
+  };
+
+  const jobs: (() => Promise<void>)[] = [];
+  for (const [userId, messages] of messagesByUser(result.events, plan.subscriptions)) {
+    const targets = plan.subscriptions.get(userId) ?? [];
+    // All of a user's sends or none: a part would count as delivered and the rest would be lost. Never more than
+    // MAX_PUSH_SENDS_PER_USER, so one user (many browsers, or broken ones) can never use up the whole check.
+    const sends = targets.length * messages.length;
+    if (sends > budget) {
+      retry.add(userId);
+      continue;
+    }
+    budget -= sends;
+    for (const sub of targets) jobs.push(() => sendAll(userId, sub, messages));
   }
-  // A user whose alerts reached none of their browsers for a passing reason gets them again next check: their
-  // matches and cooldowns are taken back, so the aircraft count as new.
+  const runJobs = async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) await job();
+  };
+  await Promise.all(Array.from({ length: MAX_PUSH_PARALLEL }, runJobs));
+  for (const userId of transient) if (!delivered.has(userId)) retry.add(userId);
+  // A user whose alerts were not sent, or reached none of their browsers for a passing reason, gets them again next
+  // check: their matches and cooldowns are taken back, so the aircraft count as new.
   for (const e of result.events) {
     if (!retry.has(e.userId) || !e.hex) continue;
     result.state.matching.get(e.ruleId)?.delete(e.hex);

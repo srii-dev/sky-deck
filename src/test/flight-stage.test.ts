@@ -4,12 +4,14 @@ import {
   inferStage,
   isNotableChange,
   MAX_STAGE_CHANGES,
+  OLD_ARRIVAL_MS,
   recordStage,
   sanitizeTracks,
   sinceText,
   stageStep,
   STAGE_LABELS,
   STEP_NAMES,
+  TRACK_MAX_AGE_MS,
   type FlightStage,
   type StageInput,
   type StageRoute,
@@ -58,6 +60,55 @@ describe("stage on the ground", () => {
 
   it("treats a missing ground speed as stopped", () => {
     expect(stage({ ...atJfk, gs: null })).toBe("gate-out");
+  });
+});
+
+describe("an arrival saved from an earlier flight", () => {
+  const HOUR = 60 * 60_000;
+  const ARRIVALS: FlightStage[] = ["descent", "approach", "landing", "taxi-in", "gate-in"];
+  const at = (
+    p: { lat: number; lon: number },
+    gs: number,
+    route: StageRoute | null,
+    prev: FlightStage,
+    age: number,
+  ) =>
+    inferStage(input({ lat: p.lat, lon: p.lon, onGround: true, altFt: 0, gs }), route, prev, age)
+      .stage;
+
+  it("does not decide the stage at the origin the next day", () => {
+    for (const prev of ARRIVALS) {
+      expect(at(JFK, 0, ROUTE, prev, 16 * HOUR)).toBe("gate-out");
+      expect(at(JFK, 15, ROUTE, prev, 16 * HOUR)).toBe("taxi-out");
+      expect(at(JFK, 140, ROUTE, prev, 16 * HOUR)).toBe("takeoff");
+      // The longest flights leave again about 5 hours after yesterday's arrived.
+      expect(at(JFK, 0, ROUTE, prev, 5 * HOUR)).toBe("gate-out");
+    }
+    // Levelling off after takeoff is not yesterday's descent.
+    const air = input({ lat: JFK.lat, lon: JFK.lon + 0.1, altFt: 5000, vRate: 0, gs: 220 });
+    expect(inferStage(air, ROUTE, "descent", 16 * HOUR).stage).toBe("climb");
+  });
+
+  it("still sees a flight that just landed back at the airport listed as its origin", () => {
+    expect(at(JFK, 110, ROUTE, "approach", 10 * 60_000)).toBe("landing");
+    expect(at(JFK, 15, ROUTE, "landing", 60_000)).toBe("taxi-in");
+    expect(at(JFK, 0, ROUTE, "taxi-in", 5 * 60_000)).toBe("gate-in");
+    expect(at(JFK, 110, ROUTE, "descent", OLD_ARRIVAL_MS)).toBe("landing");
+  });
+
+  it("keeps an arrival at the destination, however long ago", () => {
+    expect(at(LAX, 0, ROUTE, "gate-in", 9 * HOUR)).toBe("gate-in");
+    expect(at(LAX, 15, ROUTE, "gate-in", 9 * HOUR)).toBe("taxi-in");
+  });
+
+  it("keeps a parked arrival when origin and destination are the same or unknown, until it moves", () => {
+    for (const route of [null, { origin: JFK, destination: JFK }]) {
+      expect(at(JFK, 110, route, "approach", 10 * 60_000)).toBe("landing");
+      expect(at(JFK, 0, route, "gate-in", 9 * HOUR)).toBe("gate-in");
+      expect(at(JFK, 15, route, "gate-in", 10 * 60_000)).toBe("taxi-in");
+      expect(at(JFK, 15, route, "gate-in", 9 * HOUR)).toBe("taxi-out");
+      expect(at(JFK, 140, route, "gate-in", 9 * HOUR)).toBe("takeoff");
+    }
   });
 });
 
@@ -190,21 +241,42 @@ describe("history of stages", () => {
   });
 
   it("cleans stored tracks", () => {
-    const out = sanitizeTracks({
-      UAL123: {
-        changes: [
-          { stage: "climb", at: 5 },
-          { stage: "bogus", at: 6 },
-          { stage: "cruise", at: "x" },
-        ],
+    const out = sanitizeTracks(
+      {
+        UAL123: {
+          changes: [
+            { stage: "climb", at: 5 },
+            { stage: "bogus", at: 6 },
+            { stage: "cruise", at: "x" },
+          ],
+        },
+        "bad key!": { changes: [{ stage: "climb", at: 1 }] },
+        EMPTY1: { changes: [] },
+        NOCHG: {},
       },
-      "bad key!": { changes: [{ stage: "climb", at: 1 }] },
-      EMPTY1: { changes: [] },
-      NOCHG: {},
-    });
+      1000,
+    );
     expect(Object.keys(out)).toEqual(["UAL123"]);
     expect(out["UAL123"]?.changes).toEqual([{ stage: "climb", at: 5 }]);
-    expect(sanitizeTracks(null)).toEqual({});
-    expect(sanitizeTracks([])).toEqual({});
+    expect(sanitizeTracks(null, 1000)).toEqual({});
+    expect(sanitizeTracks([], 1000)).toEqual({});
+  });
+
+  it("drops tracks of earlier flights, but not one in a very long cruise", () => {
+    const now = 100 * TRACK_MAX_AGE_MS;
+    const saved = {
+      OLD1: { changes: [{ stage: "gate-in", at: now - TRACK_MAX_AGE_MS - 1 }] },
+      LONG1: { changes: [{ stage: "cruise", at: now - 18 * 60 * 60_000 }] },
+      // Only the newest change counts.
+      MIX1: {
+        changes: [
+          { stage: "climb", at: now - 2 * TRACK_MAX_AGE_MS },
+          { stage: "cruise", at: now - 1000 },
+        ],
+      },
+    };
+    const out = sanitizeTracks(saved, now);
+    expect(Object.keys(out)).toEqual(["LONG1", "MIX1"]);
+    expect(out["MIX1"]?.changes).toHaveLength(2);
   });
 });

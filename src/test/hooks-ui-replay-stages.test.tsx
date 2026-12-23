@@ -201,14 +201,54 @@ describe("useFlightStages", () => {
   });
 
   it("continues the timeline saved in this browser", () => {
+    const at = Date.now() - 60_000;
     localStorage.setItem(
       FLIGHT_STAGES_KEY,
-      JSON.stringify({ UAL1: { changes: [{ stage: "climb", at: 1 }] } }),
+      JSON.stringify({ UAL1: { changes: [{ stage: "climb", at }] } }),
     );
     const { result, rerender } = mount();
-    expect(result.current["UAL1"]?.changes).toEqual([{ stage: "climb", at: 1 }]);
+    expect(result.current["UAL1"]?.changes).toEqual([{ stage: "climb", at }]);
     rerender({ aircraft: [ac({ altFt: 35000 })], watch: [UAL1], alertsOn: true, onShow: vi.fn() });
     expect(toastMock).toHaveBeenCalledWith("UAL1 has reached cruising altitude", expect.anything());
+  });
+
+  it("does not take yesterday's arrival for today's flight parked at its origin", async () => {
+    const at = Date.now() - 16 * 60 * 60_000;
+    localStorage.setItem(
+      FLIGHT_STAGES_KEY,
+      JSON.stringify({ UAL1: { changes: [{ stage: "approach", at }] } }),
+    );
+    const ord = { iata: "ORD", icao: "KORD", name: "O'Hare", location: null };
+    const ewr = { iata: "EWR", icao: "KEWR", name: "Newark", location: null };
+    let answer: (r: FlightRoute) => void = () => {};
+    vi.mocked(getFlightRoute).mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const parked = ac({ lat: 41.98, lon: -87.9, onGround: true, altFt: 0, gs: 0 });
+    const { result, rerender } = mount();
+    rerender({ aircraft: [parked], watch: [UAL1], alertsOn: true, onShow: vi.fn() });
+    // Nothing is recorded or announced from the old stage while the route is still being looked up.
+    expect(result.current["UAL1"]?.changes).toEqual([{ stage: "approach", at }]);
+    act(() =>
+      answer({
+        origin: { ...ord, lat: 41.98, lon: -87.9 },
+        destination: { ...ewr, lat: 40.69, lon: -74.17 },
+      }),
+    );
+    await waitFor(() => expect(result.current["UAL1"]?.result?.stage).toBe("gate-out"));
+    expect(result.current["UAL1"]?.changes.map((c) => c.stage)).toEqual(["approach", "gate-out"]);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("starts a new timeline when the saved one is more than a day old", () => {
+    const at = Date.now() - 25 * 60 * 60_000;
+    localStorage.setItem(
+      FLIGHT_STAGES_KEY,
+      JSON.stringify({ UAL1: { changes: [{ stage: "gate-in", at }] } }),
+    );
+    const { result, rerender } = mount();
+    expect(result.current["UAL1"]?.changes).toEqual([]);
+    rerender({ aircraft: [ac({ altFt: 35000 })], watch: [UAL1], alertsOn: true, onShow: vi.fn() });
+    expect(result.current["UAL1"]?.changes.map((c) => c.stage)).toEqual(["cruise"]);
+    expect(toastMock).not.toHaveBeenCalled();
   });
 
   it("uses the route on file for distance and ETA", async () => {

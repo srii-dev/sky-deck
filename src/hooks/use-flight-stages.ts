@@ -6,10 +6,13 @@ import type { Aircraft, FlightRoute } from "@/lib/aircraft";
 import { getFlightRoute } from "@/lib/adsb.functions";
 import {
   currentStage,
+  freshTrack,
   inferStage,
   isNotableChange,
+  isOldArrival,
   loadTracks,
   recordStage,
+  stageAgeMs,
   STAGE_MESSAGES,
   storeTracks,
   type FlightTrack,
@@ -68,6 +71,10 @@ export function useFlightStages(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flights, routesKey]);
 
+  // Flights whose route is still being looked up, for the effect below.
+  const routePendingRef = useRef(new Set<string>());
+  routePendingRef.current = new Set(flights.filter((_, i) => routeQueries[i]?.isPending));
+
   // The aircraft currently in view for each watched flight number.
   const inView = useMemo(() => {
     const m = new Map<string, Aircraft>();
@@ -82,16 +89,22 @@ export function useFlightStages(opts: {
   useEffect(() => {
     let next = tracksRef.current;
     let changed = false;
+    const now = Date.now();
     for (const [cs, a] of inView) {
       const route = routes.get(cs);
-      const prevTrack = next[cs];
+      const prevTrack = freshTrack(next[cs], now);
       const prev = currentStage(prevTrack);
+      const prevAge = stageAgeMs(prevTrack, now);
+      // Only the route can tell whether an old arrival is this flight's. Recording a stage from it before the route
+      // is known would make it look new.
+      if (isOldArrival(prev, prevAge) && routePendingRef.current.has(cs)) continue;
       const r = inferStage(
         a,
         route ? { origin: route.origin, destination: route.destination } : null,
         prev,
+        prevAge,
       );
-      const updated = recordStage(prevTrack, r.stage, Date.now());
+      const updated = recordStage(prevTrack, r.stage, now);
       if (updated !== prevTrack) {
         next = { ...next, [cs]: updated };
         changed = true;
@@ -114,6 +127,7 @@ export function useFlightStages(opts: {
 
   return useMemo(() => {
     const out: Record<string, FlightView> = {};
+    const now = Date.now();
     for (const cs of flights) {
       const a = inView.get(cs) ?? null;
       const route = routes.get(cs);
@@ -125,6 +139,7 @@ export function useFlightStages(opts: {
               a,
               route ? { origin: route.origin, destination: route.destination } : null,
               currentStage(tracks[cs]),
+              stageAgeMs(tracks[cs], now),
             )
           : null,
         route,

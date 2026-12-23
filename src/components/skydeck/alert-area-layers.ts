@@ -46,11 +46,19 @@ export function destinationPoint(
   return [((toDeg(lon2) + 540) % 360) - 180, toDeg(lat2)];
 }
 
-/** A closed ring of [lon, lat] points around the area (a circle on the globe). */
+/**
+ * A closed ring of [lon, lat] points around the area (a circle on the globe). Longitudes stay within 180 degrees of
+ * the centre, so past the date line they run past 180 and the map does not draw a band around the world.
+ */
 export function circleRing(area: AlertArea, points = 64): [number, number][] {
   const ring: [number, number][] = [];
-  for (let i = 0; i < points; i++)
-    ring.push(destinationPoint(area, (360 * i) / points, area.radiusNm));
+  for (let i = 0; i < points; i++) {
+    const [pLon, lat] = destinationPoint(area, (360 * i) / points, area.radiusNm);
+    let lon = pLon;
+    while (lon - area.lon > 180) lon -= 360;
+    while (lon - area.lon < -180) lon += 360;
+    ring.push([lon, lat]);
+  }
   const first = ring[0];
   if (first) ring.push([first[0], first[1]]);
   return ring;
