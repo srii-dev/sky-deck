@@ -85,7 +85,8 @@ function PushSection({ push }: { push: PushAlertsApi }) {
       </div>
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {PUSH_NOTES[push.status]} Only rules with an area up to {PUSH_MAX_AREA_NM} nm are checked
-        while the page is closed; your rules are then saved to your account.
+        while the page is closed; your rules are then saved to your account. Alerts for a quiet area
+        can come up to an hour late, because free flight data is limited.
       </p>
       {push.error && (
         <p role="alert" className="text-xs text-warning">
