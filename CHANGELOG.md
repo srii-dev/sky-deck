@@ -13,6 +13,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Share menu (Phase 24e): the link button in the map tools is now Share this view, with Copy link, Save picture and, where the browser can, Share picture. The picture is the map without the panels plus a footer with the time, the selected aircraft and the credit of every map and data source shown. It is made in the browser; nothing is uploaded.
 - Aircraft panel: the squawk cell names the common non-emergency codes next to the code (1200 VFR North America, 7000 VFR Europe, 2000 no code assigned yet).
 - Airline names (operator display and filter): about 50 more ICAO designators (regional, low-cost, Middle East, Asian, African and cargo carriers) and a test that every designator is three capital letters with a name.
 - Press kit screenshots (Phase 23h): `/press` now lists four pictures (banner, desktop map, satellite map, phone map) in `public/press/`, copies of the README images with invented test aircraft. The test checks that every picture path the page prints is a real file.

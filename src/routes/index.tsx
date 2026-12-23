@@ -90,6 +90,7 @@ import { mapActionFromSearch, webApplicationJsonLd, withoutMapAction } from "@/l
 import { COLOR_MODE_KEY, normalizeColorMode, type ColorMode } from "@/lib/airline-colors";
 import { embedCode, isEmbed } from "@/lib/embed";
 import { useNotifyPrefs } from "@/hooks/use-notify-prefs";
+import { composeMapImage, imageFilename, type MapImageInfo } from "@/lib/map-image";
 import { sunTimes } from "@/lib/sun";
 
 const FlightMap = lazy(() => import("@/components/skydeck/FlightMap"));
@@ -844,6 +845,35 @@ function SkyDeck() {
 
   const filterCount = activeFilterCount(filters);
 
+  // A picture of the map to save or share (Phase 24e).
+  const captureRef = useRef<(() => Promise<HTMLCanvasElement>) | null>(null);
+  const makeImage = async (): Promise<File> => {
+    if (!captureRef.current) throw new Error("The map is not ready yet. Try again in a moment.");
+    // First the picture, then the time it shows: a replay keeps running meanwhile.
+    const map = await captureRef.current();
+    const info: MapImageInfo = {
+      // The map draws a few seconds in the past, or a past moment in a replay.
+      at: new Date(
+        replay.source ? replay.source.clock.t : Date.now() - (motionDelaySec ?? 0) * 1000,
+      ),
+      replay: !!replay.source,
+      // In a replay the numbers at hand are the live ones, so the caption leaves them out.
+      aircraft: replay.source ? null : (panelAircraft ?? null),
+      units,
+      layers: {
+        basemap,
+        terrain,
+        radar: radarOn,
+        echoTops: echoTopsOn,
+        weatherReports: advisoriesOn || pirepsOn,
+        airspace: airspaceControlledOn || airspaceSpecialOn,
+        source: feed.source,
+      },
+    };
+    const blob = await composeMapImage(map, info, window.devicePixelRatio || 1);
+    return new File([blob], imageFilename(info), { type: "image/png" });
+  };
+
   return (
     <main
       className="relative h-dvh w-full overflow-hidden bg-background [--hud-h:170px] md:[--hud-h:120px] min-[1400px]:[--hud-h:68px]"
@@ -893,6 +923,7 @@ function SkyDeck() {
               rulerPoints={rulerPoints}
               onRulerPoint={(p) => setRulerPoints((pts) => nextRulerPoints(pts, p))}
               rulerUnits={units}
+              captureRef={captureRef}
             />
           </Suspense>
         )}
@@ -1069,6 +1100,7 @@ function SkyDeck() {
           view={currentView}
           onFly={flyTo}
           getShareUrl={getShareUrl}
+          makeImage={makeImage}
           onLocated={showNearby}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenWatchlist={() => setWatchlistOpen(true)}

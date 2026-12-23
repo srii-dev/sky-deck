@@ -446,6 +446,32 @@ test("alert rules: plain English and the form both make rules that fit the stub 
   await expect(yours.getByRole("listitem").nth(1)).toContainText("1 matching now");
 });
 
+test("share menu: a picture of the map with a footer is saved", async ({ page }) => {
+  await openMap(page);
+  await pick(page, "SKD101", "SKD101");
+  await page.getByRole("button", { name: "Share this view" }).click();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save picture" }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/^skydeck-skd101-\d{8}T\d{4}Z\.png$/);
+  const png = await readFile(await file.path());
+  // Width and height from the PNG header: the map's width, and taller than the map by the footer.
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  expect(png.readUInt32BE(16)).toBe(1280);
+  expect(png.readUInt32BE(20)).toBeGreaterThan(800);
+  // The map really is in it: a blank capture compresses to far less.
+  const colours = await page.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d")!;
+    c.drawImage(img, 0, 0);
+    const d = c.getImageData(0, 0, img.width, 800).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < d.length; i += 4) seen.add((d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!);
+    return seen.size;
+  }, png.toString("base64"));
+  expect(colours).toBeGreaterThan(20);
+});
+
 /** Must match SUPABASE_URL in playwright.config.ts. */
 const SUPABASE = "https://stub.supabase.test";
 const PUSH_ENDPOINT = "https://fcm.googleapis.com/fcm/send/e2e-browser";
