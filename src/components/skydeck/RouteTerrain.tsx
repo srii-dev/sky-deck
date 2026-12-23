@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,7 +36,23 @@ export function RouteTerrain({
   const origin = route?.origin ?? null;
   const destination = route?.destination ?? null;
   const drawable = isDrawableRoute(origin, destination);
-  const profile = useTerrainProfile(origin, destination, drawable);
+  // The side panel is in the page but hidden on phones: the elevation tiles are fetched only once this is on screen.
+  const sectionRef = useRef<HTMLElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setSeen(true);
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen, drawable]);
+  const profile = useTerrainProfile(origin, destination, drawable && seen);
 
   const view = useMemo(() => {
     const data = profile.data;
@@ -61,7 +77,7 @@ export function RouteTerrain({
   if (!drawable) return null;
 
   return (
-    <section aria-label="Terrain along the route" className="space-y-1.5">
+    <section ref={sectionRef} aria-label="Terrain along the route" className="space-y-1.5">
       <div className="hud-label">Terrain along the route</div>
       {profile.isPending && (
         <div role="status" aria-busy="true" aria-label="Loading terrain" className="space-y-2">
