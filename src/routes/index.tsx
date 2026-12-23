@@ -674,9 +674,11 @@ function SkyDeck() {
     { controlled: airspaceControlledOn, special: airspaceSpecialOn },
     viewport,
   );
+  // Not the aircraft itself: it is new on every update, and each new value redraws every airspace area.
+  const hasSelected = !!selected;
   const routeAirspace = useMemo<RouteAirspaceState>(() => {
     const rt = routeQuery.data;
-    const drawable = routeOn && !!selected && !!rt && isDrawableRoute(rt.origin, rt.destination);
+    const drawable = routeOn && hasSelected && !!rt && isDrawableRoute(rt.origin, rt.destination);
     return {
       route:
         drawable && rt
@@ -695,7 +697,7 @@ function SkyDeck() {
           : null,
       airspace: airspace.areas,
     };
-  }, [routeQuery.data, routeOn, selected, airspace.areas]);
+  }, [routeQuery.data, routeOn, hasSelected, airspace.areas]);
   const airspaceEntry = useMemo(
     () => (airspacePickId ? (airspace.areas?.find((a) => a.id === airspacePickId) ?? null) : null),
     [airspacePickId, airspace.areas],
