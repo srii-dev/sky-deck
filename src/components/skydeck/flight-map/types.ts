@@ -72,6 +72,8 @@ export interface FlightMapProps {
   routeAirspace?: RouteAirspaceState | undefined;
   /** A click on an airspace area (its id), or null when the click hit none. */
   onAirspacePick?: ((id: string | null) => void) | undefined;
+  /** Filled while the map exists: a copy of what it shows, for a picture to share (Phase 24e). */
+  captureRef?: RefObject<(() => Promise<HTMLCanvasElement>) | null> | undefined;
 }
 
 /*

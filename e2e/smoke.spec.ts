@@ -16,6 +16,7 @@ const PAGES = [
   "/status",
   "/airlines",
   "/aircraft/N303SD",
+  "/look-up",
 ];
 
 for (const path of PAGES) {

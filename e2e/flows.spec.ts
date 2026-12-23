@@ -446,6 +446,70 @@ test("alert rules: plain English and the form both make rules that fit the stub 
   await expect(yours.getByRole("listitem").nth(1)).toContainText("1 matching now");
 });
 
+test("share menu: a picture of the map with a footer is saved", async ({ page }) => {
+  await openMap(page);
+  await pick(page, "SKD101", "SKD101");
+  await page.getByRole("button", { name: "Share this view" }).click();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save picture" }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/^skydeck-skd101-\d{8}T\d{4}Z\.png$/);
+  const png = await readFile(await file.path());
+  // Width and height from the PNG header: the map's width, and taller than the map by the footer.
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  expect(png.readUInt32BE(16)).toBe(1280);
+  expect(png.readUInt32BE(20)).toBeGreaterThan(800);
+  // The map really is in it: a blank capture compresses to far less.
+  const colours = await page.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d")!;
+    c.drawImage(img, 0, 0);
+    const d = c.getImageData(0, 0, img.width, 800).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < d.length; i += 4) seen.add((d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!);
+    return seen.size;
+  }, png.toString("base64"));
+  expect(colours).toBeGreaterThan(20);
+});
+
+test("alert rules: planes over my home makes a rule from the device's location", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 40.123456, longitude: -73.987654 });
+  await openMap(page);
+  await page.getByRole("button", { name: "Watchlist", exact: true }).click();
+  await page.getByRole("button", { name: /^Alert rules/ }).click();
+  const rules = page.getByRole("dialog", { name: "Alert rules" });
+  const home = rules.getByRole("region", { name: "Planes over my home" });
+  await home.getByRole("radio", { name: "5 nm" }).click();
+  await home.getByRole("button", { name: "Use my location" }).click();
+  await expect(rules.getByRole("region", { name: "Rule conditions" })).toContainText(
+    "About to pass within 5 nm of my home (next 5 min)",
+  );
+  await rules.getByRole("button", { name: "Create rule" }).click();
+  await expect(rules.getByRole("region", { name: "Your rules" })).toContainText(
+    "about to pass within 5 nm of my home",
+  );
+  // About 100 m is all the rule keeps of the location.
+  const area = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("skydeck:alert-rules") ?? "[]")[0].conditions.area,
+  );
+  expect([area.lat, area.lon]).toEqual([40.123, -73.988]);
+});
+
+test("quiet hours: the switch shows the times and both are remembered", async ({ page }) => {
+  await openMap(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("switch", { name: /Hold messages back at night/ }).click();
+  await settings.getByLabel("From").fill("21:30");
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("skydeck:quiet-hours")))
+    .toBe(JSON.stringify({ on: true, from: 1290, to: 420 }));
+});
+
 /** Must match SUPABASE_URL in playwright.config.ts. */
 const SUPABASE = "https://stub.supabase.test";
 const PUSH_ENDPOINT = "https://fcm.googleapis.com/fcm/send/e2e-browser";
@@ -731,4 +795,78 @@ test("an airline from the list opens the map with only its aircraft", async ({ p
   // The stub's invented flights belong to no airline, so the filter leaves none.
   await expect(count(page, `0/${COUNT} ac`)).toBeVisible();
   await expect(page).not.toHaveURL(/airline=/);
+});
+
+test("Traffic statistics count the loaded aircraft, and a record selects its aircraft", async ({
+  page,
+}) => {
+  await openMap(page);
+  await expect(count(page, `${COUNT} ac`)).toBeVisible();
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await filters.click();
+  await page.getByRole("button", { name: "Traffic statistics" }).click();
+  const dialog = page.getByRole("dialog", { name: "Traffic statistics" });
+  await expect(dialog).toContainText(new RegExp(`Aircraft\\s*${COUNT}|${COUNT}\\s*Aircraft`));
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Helicopter" })).toContainText("1");
+  await expect(dialog).toContainText(`${COUNT} different aircraft received`);
+  for (const light of [false, true]) {
+    await page.evaluate((l) => document.documentElement.classList.toggle("light", l), light);
+    await page.waitForTimeout(400); // the opening animation or the theme change: a mix of both would measure low
+    expect(await contrastFailures(page, dialog)).toEqual([]);
+    expect(await smallTargets(page, dialog)).toEqual([]);
+    expect(await hoverContrastFailures(page, dialog)).toEqual([]);
+  }
+
+  // Escape gives focus back to the Filters button, whose popover closed when the dialog opened.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(filters).toBeFocused();
+
+  await filters.click();
+  await page.getByRole("button", { name: "Traffic statistics" }).click();
+  await dialog.getByRole("button", { name: /^Highest/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(heading(page, "SKD303")).toBeVisible();
+});
+
+test("Look up lists the aircraft over a typed place, with directions, and opens one on the map", async ({
+  page,
+}) => {
+  const response = await page.goto("/look-up");
+  expect(response!.headers()["permissions-policy"]).toContain("camera=(self)");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Or an airport code or coordinates").fill("nowhere");
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("not an airport code");
+
+  await page.getByLabel("Or an airport code or coordinates").fill("JFK");
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await expect(page.getByText(/^\d+ aircraft in the sky over .*\(JFK\)\.$/)).toBeVisible();
+  const list = page.getByRole("list", { name: "Aircraft in the sky, highest first" });
+  const row = list.getByRole("listitem").filter({ hasText: "SKD303" });
+  await expect(row).toContainText(/Look .*\(\d+° up\)/);
+  await expect(row).toContainText("35,000 ft");
+  // The aircraft on the ground at JFK is not in the sky.
+  await expect(list.getByText("SKD110")).toBeHidden();
+  expect(await contrastFailures(page)).toEqual([]);
+  expect(await smallTargets(page, page.locator("main"))).toEqual([]);
+
+  // A simulated phone held up towards the north: the sensors answer, and the page says where it points.
+  await page.getByRole("button", { name: "Point my phone at the sky" }).click();
+  await page.evaluate(() => {
+    const name =
+      "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
+    // Repeated, as a real sensor does: the page starts listening a moment after the tap.
+    setInterval(
+      () =>
+        window.dispatchEvent(new DeviceOrientationEvent(name, { alpha: 0, beta: 120, gamma: 0 })),
+      100,
+    );
+  });
+  await expect(page.getByText("Pointing north, 30° up")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/^Pointing/)).toBeHidden();
+
+  await row.getByRole("link", { name: /^Open on the map.*SKD303/ }).click();
+  await expect(page).toHaveURL(/hex=a5c303/);
 });

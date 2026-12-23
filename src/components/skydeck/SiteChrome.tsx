@@ -13,11 +13,15 @@ import { CreditsButton } from "./CreditsDialog";
  * it fills the whole screen. Navigation lists only pages that exist.
  */
 
-const NAV: { to: "/" | "/inspector" | "/help"; label: string }[] = [
+const NAV: { to: "/" | "/look-up" | "/inspector" | "/help"; label: string }[] = [
   { to: "/", label: "Map" },
+  { to: "/look-up", label: "Look up" },
   { to: "/inspector", label: "Inspector" },
   { to: "/help", label: "Help" },
 ];
+
+const NAV_LINK =
+  "rounded-md px-2 py-1.5 text-muted-foreground hover:bg-accent/15 hover:text-foreground sm:px-3";
 
 export function SiteHeader({ className }: { className?: string }) {
   return (
@@ -34,12 +38,17 @@ export function SiteHeader({ className }: { className?: string }) {
           {/* Name comes from the visible words (WCAG 2.5.3); the link's job is added after them. */}
           <span className="sr-only">, home</span>
         </Link>
-        <nav aria-label="Main" className="flex items-center gap-1 text-sm">
+        <nav
+          aria-label="Main"
+          className="-mx-2 flex flex-wrap items-center text-sm sm:mx-0 sm:gap-1"
+        >
           {NAV.map((n) => (
             <Link
               key={n.to}
               to={n.to}
-              className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-accent/15 hover:text-foreground"
+              // A full page load: only that page's own response allows the camera and motion sensors.
+              reloadDocument={n.to === "/look-up"}
+              className={NAV_LINK}
               activeProps={{ className: "bg-primary/15 text-foreground", "aria-current": "page" }}
               activeOptions={{ exact: true }}
             >
@@ -47,16 +56,10 @@ export function SiteHeader({ className }: { className?: string }) {
             </Link>
           ))}
           {/* Into the map page: its search box and its account dialog live there. */}
-          <a
-            href={MAP_ACTIONS.search}
-            className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-accent/15 hover:text-foreground"
-          >
+          <a href={MAP_ACTIONS.search} className={NAV_LINK}>
             Search
           </a>
-          <a
-            href={MAP_ACTIONS.account}
-            className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-accent/15 hover:text-foreground"
-          >
+          <a href={MAP_ACTIONS.account} className={NAV_LINK}>
             Sign in
           </a>
         </nav>

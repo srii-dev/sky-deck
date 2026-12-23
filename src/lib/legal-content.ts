@@ -80,13 +80,14 @@ export const LEGAL_PAGES: readonly LegalPage[] = [
         paragraphs: [
           "Settings and choices (units, theme, map style, layers, shortcuts), your last map position, saved views, recent searches, your watchlist and recently viewed flights, alert rules, the stage history of flights you track, and your collection of opened aircraft types and registrations are saved in this browser's local storage. They are not sent to us. Settings, then Delete my saved data, removes them, and Download my data gives you a copy.",
           "While the page is open it also keeps about the last 30 minutes of aircraft positions it received, in memory, for the replay. That is never written to disk or sent anywhere and disappears when you close or reload the page.",
+          "The Look up page uses your location, your phone's motion sensors and its camera only after you ask it to. The exact location, the sensor readings and the camera picture stay on your device and are not saved. Our server gets only the location rounded to about 10 km, to know which aircraft to send.",
         ],
       },
       {
         heading: "If you create an account",
         paragraphs: [
           "An account stores your email address and a password hash (we never see your password), an optional display name, your watchlist (up to 50 items) and your recently viewed flights (up to 15), so they follow you between devices. Accounts and data are provided by Supabase. In the account dialog, Delete my account removes all of it at once.",
-          "If you switch on alerts while SkyDeck is closed (Alert rules), your account also stores this browser's push subscription (the address of your browser maker's push service and two keys that let us encrypt alerts only your browser can read) and your alert rules that have an area. Our server checks those rules every few minutes. Switching the alerts off removes the browser, and the rules when no browser is left; deleting the account removes everything. The alerts travel through Google, Mozilla or Apple's push service, encrypted, so they see only that something was sent.",
+          "If you switch on alerts while SkyDeck is closed (Alert rules), your account also stores this browser's push subscription (the address of your browser maker's push service and two keys that let us encrypt alerts only your browser can read) and your alert rules that have an area (for a Planes over my home rule that is the place you chose, rounded to about 100 m), with your quiet hours and time zone if you set them. Our server checks those rules every few minutes. Switching the alerts off removes the browser, and the rules when no browser is left; deleting the account removes everything. The alerts travel through Google, Mozilla or Apple's push service, encrypted, so they see only that something was sent.",
         ],
       },
       {

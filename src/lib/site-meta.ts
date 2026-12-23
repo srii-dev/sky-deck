@@ -44,6 +44,7 @@ export function withoutMapAction(search: string): string {
 /** The pages a visitor can open, for the sitemap. */
 export const SITEMAP_PATHS: readonly string[] = [
   "/",
+  "/look-up",
   "/inspector",
   "/about",
   "/privacy",
