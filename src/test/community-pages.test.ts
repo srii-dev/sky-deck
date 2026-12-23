@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseChangelog, plainText } from "@/lib/changelog-parse";
 import { LEGAL_PAGES, legalPage } from "@/lib/legal-content";
@@ -185,6 +185,21 @@ describe("status probes", () => {
       throw new Error("network");
     });
     expect(boom.state).toBe("down");
+  });
+
+  it("lets go of the answer's body, whatever the status", async () => {
+    for (const status of [200, 403, 503]) {
+      const cancel = vi.fn(async () => {
+        throw new Error("already closed"); // must not surface
+      });
+      const r = await runProbe(probe(), async () => ({
+        status,
+        ok: status === 200,
+        body: { cancel },
+      }));
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(r.ms).not.toBeNull();
+    }
   });
 
   it("skips services that are not set up or not used, without asking", async () => {
