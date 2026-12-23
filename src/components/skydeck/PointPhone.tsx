@@ -24,7 +24,7 @@ const MESSAGES: Partial<Record<PoseState, string>> = {
   refused:
     "Motion access was refused. Use the chart and the list, or allow motion for this site in your browser and try again.",
   missing:
-    "No motion sensors answered on this device. Use the chart and the list, which work without them.",
+    "This device gave no compass direction to this page. Use the chart and the list, which work without them.",
 };
 
 const ADJUST_STEP = 5;

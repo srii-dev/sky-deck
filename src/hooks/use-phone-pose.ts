@@ -38,6 +38,11 @@ export function usePhonePose(adjust: number) {
       if (compass != null && compass >= 0) {
         turnRef.current = compassTurn(e.alpha, e.beta, e.gamma, compass) ?? turnRef.current;
       } else if (compass == null) {
+        // Without a compass the angles count from wherever the phone started, so any direction would be made up.
+        if (name === "deviceorientation" && !e.absolute) {
+          setState("missing");
+          return;
+        }
         turnRef.current = 0;
       }
       if (turnRef.current == null) {
