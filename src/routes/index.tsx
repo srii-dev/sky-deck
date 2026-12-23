@@ -749,7 +749,7 @@ function SkyDeck() {
   );
   const lightningNotice =
     lightningOn && lightningFailed
-      ? "Lightning could not be loaded, so none on the map does not mean none in the sky."
+      ? "Lightning could not be fully loaded, so none on the map does not mean none in the sky."
       : null;
   const airspaceNotice = airspace.tooWide
     ? "Zoom in to see airspace areas."

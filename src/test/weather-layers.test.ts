@@ -165,9 +165,11 @@ describe("applyWeather", () => {
 });
 
 describe("watchLightning", () => {
-  it("reports failures and recoveries of the lightning source only, until stopped", () => {
+  it("keeps a failure until a later period has loaded in full, for the lightning source only", () => {
     const handlers = new Map<string, (e: unknown) => void>();
+    let address = lightningTileUrl(0);
     const map = {
+      getSource: () => ({ tiles: [address] }),
       on: (type: string, fn: (e: unknown) => void) => handlers.set(type, fn),
       off: (type: string) => handlers.delete(type),
     } as unknown as MLMap;
@@ -176,8 +178,14 @@ describe("watchLightning", () => {
     const sourceId = WEATHER_IDS.lightningSource;
     handlers.get("error")?.({ sourceId: "other" });
     handlers.get("error")?.({ sourceId });
-    handlers.get("sourcedata")?.({ sourceId }); // the source itself, no picture yet
-    handlers.get("sourcedata")?.({ sourceId, tile: {} });
+    const data = (e: object) => handlers.get("sourcedata")?.({ sourceId, ...e });
+    data({ tile: {}, isSourceLoaded: true }); // a good picture next to the failed one
+    expect(seen).toEqual([true]);
+    address = lightningTileUrl(LIGHTNING_REFRESH_MS);
+    data({ isSourceLoaded: true }); // the source itself, no picture yet
+    data({ tile: {}, isSourceLoaded: false }); // others are still on their way
+    expect(seen).toEqual([true]);
+    data({ tile: {}, isSourceLoaded: true });
     expect(seen).toEqual([true, false]);
     stop();
     expect(handlers.size).toBe(0);

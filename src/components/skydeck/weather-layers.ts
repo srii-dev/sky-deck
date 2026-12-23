@@ -253,15 +253,22 @@ export function applyWeather(map: MLMap, state: WeatherMapState, before?: string
 }
 
 /**
- * Tell `report` whether the lightning pictures load: true at the first one that fails, false once one arrives again.
+ * Tell `report` whether the lightning pictures load: true at the first one that fails, false only once a later period
+ * (a new address) has loaded in full, so one good picture among failing ones never hides the problem.
  * Without this a blocked or broken service would look the same as "no lightning". Returns a function that stops.
  */
 export function watchLightning(map: MLMap, report: (failed: boolean) => void): () => void {
+  const address = () =>
+    (map.getSource(WEATHER_IDS.lightningSource) as { tiles?: string[] } | undefined)?.tiles?.[0];
+  let failedAddress: string | undefined;
   const onError = (e: unknown) => {
-    if ((e as { sourceId?: string }).sourceId === WEATHER_IDS.lightningSource) report(true);
+    if ((e as { sourceId?: string }).sourceId !== WEATHER_IDS.lightningSource) return;
+    failedAddress = address();
+    report(true);
   };
-  const onData = (e: { sourceId?: string; tile?: unknown }) => {
-    if (e.sourceId === WEATHER_IDS.lightningSource && e.tile) report(false);
+  const onData = (e: { sourceId?: string; tile?: unknown; isSourceLoaded?: boolean }) => {
+    if (e.sourceId !== WEATHER_IDS.lightningSource || !e.tile || !e.isSourceLoaded) return;
+    if (address() !== failedAddress) report(false);
   };
   map.on("error", onError);
   map.on("sourcedata", onData);

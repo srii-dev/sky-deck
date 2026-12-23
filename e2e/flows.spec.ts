@@ -966,7 +966,9 @@ test("Lightning: off by default, says when its pictures do not load, and draws t
   expect(asked).toHaveLength(0);
 
   await lightning.click();
-  const notice = page.getByRole("status").filter({ hasText: "Lightning could not be loaded" });
+  const notice = page
+    .getByRole("status")
+    .filter({ hasText: "Lightning could not be fully loaded" });
   await expect(notice).toHaveCount(1);
   expect(asked[0]?.searchParams.get("layers")).toBe("ldn_lightning_strike_density");
   // The map filled in the area of each tile.
