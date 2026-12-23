@@ -248,6 +248,10 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
   const altitudeAt = (i: number): number | null =>
     NOT_FEET.has(tokens[i + 1] ?? "") ? null : parseAltitudeFt(tokens[i] ?? "");
 
+  // A rule holds one squawk, one callsign, one area and one of air or ground. A second, different one is left
+  // unused, so it is listed as not understood instead of quietly replacing the first.
+  const free = <T>(have: T | undefined, want: T) => have === undefined || have === want;
+
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i] ?? "";
     const next = tokens[i + 1];
@@ -365,7 +369,14 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
       const looksRight =
         t === "callsign" ||
         (parseAltitudeFt(word) === null && (word.length <= 3 || /\d/.test(word)));
-      if (v.length >= 1 && v.length <= 8 && isAlnum(v) && looksRight && !isRuleWord(word)) {
+      if (
+        v.length >= 1 &&
+        v.length <= 8 &&
+        isAlnum(v) &&
+        looksRight &&
+        !isRuleWord(word) &&
+        free(c.callsignPrefix, v)
+      ) {
         c.callsignPrefix = v;
         understood.push("flight " + v + "…");
         for (let k = i; k <= j; k++) mark(k);
@@ -375,20 +386,25 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
 
     // Squawk and emergencies.
-    if ((t === "squawk" || t === "squawking") && next !== undefined && isSquawk(next)) {
+    if (
+      (t === "squawk" || t === "squawking") &&
+      next !== undefined &&
+      isSquawk(next) &&
+      free(c.squawk, next)
+    ) {
       c.squawk = next;
       understood.push("squawk " + next);
       mark(i, i + 1);
       i += 1;
       continue;
     }
-    if (t === "emergency" || t === "mayday") {
+    if ((t === "emergency" || t === "mayday") && free(c.squawk, "7700")) {
       c.squawk = "7700";
       understood.push("emergency squawk 7700");
       mark(i);
       continue;
     }
-    if (t === "hijack" || t === "hijacking") {
+    if ((t === "hijack" || t === "hijacking") && free(c.squawk, "7500")) {
       c.squawk = "7500";
       understood.push("hijack squawk 7500");
       mark(i);
@@ -396,26 +412,26 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
 
     // In the air or on the ground.
-    if (t === "airborne" || t === "flying") {
+    if ((t === "airborne" || t === "flying") && free(c.airborne, true)) {
       c.airborne = true;
       understood.push("in the air");
       mark(i);
       continue;
     }
-    if (t === "taxiing" || t === "parked") {
+    if ((t === "taxiing" || t === "parked") && free(c.airborne, false)) {
       c.airborne = false;
       understood.push("on the ground");
       mark(i);
       continue;
     }
-    if (t === "on" && next === "the" && next2 === "ground") {
+    if (t === "on" && next === "the" && next2 === "ground" && free(c.airborne, false)) {
       c.airborne = false;
       understood.push("on the ground");
       mark(i, i + 1, i + 2);
       i += 2;
       continue;
     }
-    if (t === "in" && next === "the" && next2 === "air") {
+    if (t === "in" && next === "the" && next2 === "air" && free(c.airborne, true)) {
       c.airborne = true;
       understood.push("in the air");
       mark(i, i + 1, i + 2);
@@ -424,7 +440,7 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
 
     // Area: "within 40 nm of JFK", "within 40 miles of new york", "near JFK".
-    if (t === "within" || t === "near" || t === "around" || t === "over") {
+    if ((t === "within" || t === "near" || t === "around" || t === "over") && !c.area) {
       let j = i + 1;
       let radius: number | null = null;
       if (t === "within") {

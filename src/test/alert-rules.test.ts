@@ -361,6 +361,24 @@ describe("plain-English rules", () => {
     expect(ignored("any 747 near JFK")).toEqual(["747"]);
   });
 
+  it("lists a second squawk, callsign, area or air-ground state it cannot hold", () => {
+    for (const [text, conditions, ignored] of [
+      ["hijack or emergency", { squawk: "7500" }, ["emergency"]],
+      ["callsign UAL or callsign DAL", { callsignPrefix: "UAL" }, ["dal"]],
+      ["airborne or on the ground", { airborne: true }, ["ground"]],
+    ] as const) {
+      const p = parseRuleText(text, resolve);
+      expect(p.conditions, text).toEqual(conditions);
+      expect(p.understood, text).toHaveLength(1);
+      expect(p.ignored, text).toEqual(ignored);
+    }
+    const areas = parseRuleText("within 40 nm of JFK and near new york", resolve);
+    expect(areas.name).toBe("within 40 nm of JFK");
+    expect(areas.ignored).toEqual(["york"]);
+    // Saying the same thing twice is fine.
+    expect(parseRuleText("emergency squawk 7700", resolve).ignored).toEqual([]);
+  });
+
   it("does not read a distance, a speed or metres as a height in feet", () => {
     for (const text of [
       "military under 10 miles from JFK",
