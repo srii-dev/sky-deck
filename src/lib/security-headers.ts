@@ -1,7 +1,8 @@
 /*
  * Response headers that tell browsers how to treat the site (Phase 17b). Only headers that cannot break the app are
  * set: no sniffing of file types, a trimmed referrer, and the powerful browser features switched off except the
- * location button. A Content-Security-Policy is sent in report-only mode (csp.ts). Not set on purpose:
+ * location button; the Look up page alone may also use the camera and the motion sensors, and only for this site's
+ * own code. A Content-Security-Policy is sent in report-only mode (csp.ts). Not set on purpose:
  * an enforcing Content-Security-Policy (needs nonces first, see csp.ts), frame-ancestors (embedding the page is a feature) and
  * Cross-Origin-Opener-Policy (a later sign-in popup may need it). Pure functions.
  */
@@ -17,7 +18,23 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
     "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=()",
 };
 
+/** The page that may show the camera and read the motion sensors, both only after a tap (Phase 24q). */
+export const SENSOR_PATH = "/look-up";
+const SENSOR_POLICY =
+  "geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), accelerometer=(self), gyroscope=(self), magnetometer=(self)";
+
+/** True for the address of the Look up page. The policy belongs to a page load, so links to it must load the page. */
+export function wantsSensors(url: string): boolean {
+  try {
+    return new URL(url).pathname.replace(/\/$/, "") === SENSOR_PATH;
+  } catch {
+    return false;
+  }
+}
+
 export interface SecurityOptions {
+  /** Allow the camera and motion sensors (the Look up page). */
+  sensors?: boolean;
   /** Ask search engines to leave every page out (SITE_INDEXING=off), for a preview that is not launched. */
   noindex?: boolean;
   /** A Content-Security-Policy to send in report-only mode on HTML pages (see csp.ts). */
@@ -83,6 +100,7 @@ export function withSecurityHeaders(response: Response, options: SecurityOptions
       changed = true;
     }
   };
+  if (options.sensors) set("Permissions-Policy", SENSOR_POLICY);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) set(name, value);
   if (options.noindex) set("X-Robots-Tag", "noindex, nofollow");
   if (

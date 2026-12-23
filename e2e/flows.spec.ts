@@ -698,3 +698,45 @@ test(
     await expect(sheet.getByText("Ground speed", { exact: true }).first()).toBeHidden();
   },
 );
+
+test("Look up lists the aircraft over a typed place, with directions, and opens one on the map", async ({
+  page,
+}) => {
+  const response = await page.goto("/look-up");
+  expect(response!.headers()["permissions-policy"]).toContain("camera=(self)");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Or an airport code or coordinates").fill("nowhere");
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("not an airport code");
+
+  await page.getByLabel("Or an airport code or coordinates").fill("JFK");
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await expect(page.getByText(/^\d+ aircraft in the sky over .*\(JFK\)\.$/)).toBeVisible();
+  const list = page.getByRole("list", { name: "Aircraft in the sky, highest first" });
+  const row = list.getByRole("listitem").filter({ hasText: "SKD303" });
+  await expect(row).toContainText(/Look .*\(\d+° up\)/);
+  await expect(row).toContainText("35,000 ft");
+  // The aircraft on the ground at JFK is not in the sky.
+  await expect(list.getByText("SKD110")).toBeHidden();
+  expect(await contrastFailures(page)).toEqual([]);
+  expect(await smallTargets(page, page.locator("main"))).toEqual([]);
+
+  // A simulated phone held up towards the north: the sensors answer, and the page says where it points.
+  await page.getByRole("button", { name: "Point my phone at the sky" }).click();
+  await page.evaluate(() => {
+    const name =
+      "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
+    // Repeated, as a real sensor does: the page starts listening a moment after the tap.
+    setInterval(
+      () =>
+        window.dispatchEvent(new DeviceOrientationEvent(name, { alpha: 0, beta: 120, gamma: 0 })),
+      100,
+    );
+  });
+  await expect(page.getByText("Pointing north, 30° up")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/^Pointing/)).toBeHidden();
+
+  await row.getByRole("link", { name: /^Open on the map.*SKD303/ }).click();
+  await expect(page).toHaveURL(/hex=a5c303/);
+});

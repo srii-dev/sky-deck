@@ -80,6 +80,7 @@ export const LEGAL_PAGES: readonly LegalPage[] = [
         paragraphs: [
           "Settings and choices (units, theme, map style, layers, shortcuts), your last map position, saved views, recent searches, your watchlist and recently viewed flights, alert rules, the stage history of flights you track, and your collection of opened aircraft types and registrations are saved in this browser's local storage. They are not sent to us. Settings, then Delete my saved data, removes them, and Download my data gives you a copy.",
           "While the page is open it also keeps about the last 30 minutes of aircraft positions it received, in memory, for the replay. That is never written to disk or sent anywhere and disappears when you close or reload the page.",
+          "The Look up page uses your location, your phone's motion sensors and its camera only after you ask it to. The exact location, the sensor readings and the camera picture stay on your device and are not saved. Our server gets only the location rounded to about 10 km, to know which aircraft to send.",
         ],
       },
       {

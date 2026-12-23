@@ -67,6 +67,7 @@ export const HELP_PAGE: TextPage = {
         "Why is a flight I know about missing? It may not be broadcasting, may be outside the area the map has loaded, or may be filtered by its operator. Search by callsign, registration or airport at the top of the page.",
         "What do the squawk codes 7500, 7600 and 7700 mean? Hijack, radio failure and general emergency. Aircraft sending them are highlighted and listed in a banner.",
         "How do I get alerts? Open the Watchlist (star), add a flight, aircraft or airport, or create a rule such as any military aircraft near an airport. Alerts appear while the page is open.",
+        "Which plane is that above me? Open Look up (in the header, or in the Filters menu of the map). It lists the aircraft in your sky and says which way to look; on a phone you can also point it at the sky.",
         "Can I use it on my phone? Yes. Open it in your browser and use your browser's Install or Add to Home Screen option. It needs a connection to show live aircraft.",
         "How do I delete what the app remembers? Settings, then Delete my saved data, removes everything stored in your browser. If you created an account, the account dialog has Delete my account. The Privacy page explains what is stored.",
       ],

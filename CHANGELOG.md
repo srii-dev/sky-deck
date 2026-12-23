@@ -13,6 +13,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Look up page (Phase 24q): `/look-up` lists the aircraft in the sky above a place (your location, an airport code or coordinates) with the direction and the height to look at, on a round sky chart and in words. "Point my phone at the sky" puts the names over the part of the sky the phone faces, with the camera picture behind them if you want. It works without sensors too. The exact location stays in the browser (the server gets it rounded to 0.1 degree) and the camera picture never leaves the screen. Only this page's response allows the camera and motion sensors (`Permissions-Policy`).
 - Aircraft panel: the squawk cell names the common non-emergency codes next to the code (1200 VFR North America, 7000 VFR Europe, 2000 no code assigned yet).
 - Airline names (operator display and filter): about 50 more ICAO designators (regional, low-cost, Middle East, Asian, African and cargo carriers) and a test that every designator is three capital letters with a name.
 - Press kit screenshots (Phase 23h): `/press` now lists four pictures (banner, desktop map, satellite map, phone map) in `public/press/`, copies of the README images with invented test aircraft. The test checks that every picture path the page prints is a real file.

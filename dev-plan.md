@@ -442,7 +442,7 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24n | Airframe and airline pages | A page per registration (photos, incidents, recent flights) and per airline (fleet, routes) |  |
 | 24o | Departures and arrivals boards | Airport boards with scheduled times | Needs a schedule source (see 24c). |
 | 24p | Arrival and delay predictions | Estimated arrival time and delay trends from stored history | Needs the 30-day history (9b). |
-| 24q | AR "planes overhead" | Point a phone at the sky to identify aircraft | Needs device sensors and careful accuracy notes. |
+| 24q | **Built early in Phase 24:** the `/look-up` page: sky chart and list with direction and height for your location, an airport or coordinates; optional pointing with the phone's sensors and camera. The sensor maths is tested with made-up angles, not on a real phone; the compass error is not corrected beyond the two buttons, and the observer is taken to be at sea level. AR "planes overhead" | Point a phone at the sky to identify aircraft | Needs device sensors and careful accuracy notes. |
 | 24r | Overhead alerts | "A heavy jet will pass over your home" notifications | Needs web push (10f) and a saved location. |
 | 24s | Statistics pages | Busiest airports, most common types, records | Needs stored history. |
 | 24t | Aircraft type encyclopedia | Type pages with specifications and photos | Needs an open source with a clear licence. |
