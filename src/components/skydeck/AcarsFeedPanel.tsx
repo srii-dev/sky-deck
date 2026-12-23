@@ -30,6 +30,7 @@ import {
   LATEST_CACHE_MS,
   fetchLatestMessages,
 } from "@/lib/airframes-client";
+import { overlayOpen } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ACARS_DISCLOSURE, ACARS_NOTICE } from "./AcarsMessages";
 
@@ -214,9 +215,16 @@ function MessageCard({
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => cardRef.current?.focus(), []);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => {
+      // An open dialog or popover is above the card, so Escape is for that one.
+      if (e.key !== "Escape" || overlayOpen(document)) return;
+      // Marked as used, so the same press does not also close the aircraft or airport behind the card.
+      e.preventDefault();
+      onClose();
+    };
+    // Capture: the page's own Escape shortcut also listens on window and was added first.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   const report = buildAcarsReport(
