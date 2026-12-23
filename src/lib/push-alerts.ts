@@ -32,6 +32,11 @@ export const MAX_PUSH_SENDS = 20;
 export const MAX_PUSH_PER_USER = 3;
 /** Pushes one user's alerts may use in one check, over all their browsers. */
 export const MAX_PUSH_SENDS_PER_USER = 6;
+/**
+ * Browsers served at the same time: one after another, a push service that hangs (10 s each) could hold the check past
+ * the next cron run. Workers allow 6 open connections at once; more would wait while their time already runs.
+ */
+export const MAX_PUSH_PARALLEL = 6;
 /** Subscriptions per user (the database allows the same). Not above MAX_PUSH_SENDS_PER_USER: each gets a message. */
 export const MAX_PUSH_SUBSCRIPTIONS = 5;
 /** How long a push service may hold an alert for a device that is offline: older news is no use. */
@@ -430,6 +435,51 @@ export async function runPushCheck(
   report.events = result.events.length;
   let budget = MAX_PUSH_SENDS;
   const retry = new Set<string>();
+  const delivered = new Set<string>();
+  // Worth trying again next check: a push service had a passing problem (5xx, 429, network). Other refusals
+  // (400, 401, 403, 413) would fail the same way again.
+  const transient = new Set<string>();
+
+  /** One browser's messages, one after another. Their sends are already taken from the budget. */
+  const sendAll = async (userId: string, sub: PushSubscriptionKeys, messages: PushMessage[]) => {
+    let gone = false;
+    let left = messages.length;
+    for (const m of messages) {
+      left -= 1;
+      try {
+        const status = await deps.send(sub, m);
+        if (status >= 200 && status < 300) {
+          report.sent += 1;
+          delivered.add(userId);
+          continue;
+        }
+        report.failed += 1;
+        if (status === 429 || status >= 500) {
+          transient.add(userId);
+          continue;
+        }
+        // Refused for good: this browser's other messages would be too. It is only deleted when the push service
+        // says it is gone; a 403 can also mean our own keys are wrong, and would delete everyone's browsers.
+        gone = isGoneStatus(status);
+        break;
+      } catch {
+        report.failed += 1;
+        transient.add(userId);
+      }
+    }
+    budget += left;
+    if (gone && budget > 0) {
+      budget -= 1;
+      try {
+        await deps.deleteSubscription(userId, sub.endpoint);
+        report.removed += 1;
+      } catch {
+        /* tried again after the next failed push */
+      }
+    }
+  };
+
+  const jobs: (() => Promise<void>)[] = [];
   for (const [userId, messages] of messagesByUser(result.events, plan.subscriptions)) {
     const targets = plan.subscriptions.get(userId) ?? [];
     // All of a user's sends or none: a part would count as delivered and the rest would be lost. Never more than
@@ -440,49 +490,13 @@ export async function runPushCheck(
       continue;
     }
     budget -= sends;
-    let delivered = false;
-    // Worth trying again next check: a push service had a passing problem (5xx, 429, network). Other refusals
-    // (400, 401, 403, 413) would fail the same way again.
-    let transient = false;
-    for (const sub of targets) {
-      let gone = false;
-      let left = messages.length;
-      for (const m of messages) {
-        left -= 1;
-        try {
-          const status = await deps.send(sub, m);
-          if (status >= 200 && status < 300) {
-            report.sent += 1;
-            delivered = true;
-            continue;
-          }
-          report.failed += 1;
-          if (status === 429 || status >= 500) {
-            transient = true;
-            continue;
-          }
-          // Refused for good: this browser's other messages would be too. It is only deleted when the push service
-          // says it is gone; a 403 can also mean our own keys are wrong, and would delete everyone's browsers.
-          gone = isGoneStatus(status);
-          break;
-        } catch {
-          report.failed += 1;
-          transient = true;
-        }
-      }
-      budget += left;
-      if (gone && budget > 0) {
-        budget -= 1;
-        try {
-          await deps.deleteSubscription(userId, sub.endpoint);
-          report.removed += 1;
-        } catch {
-          /* tried again after the next failed push */
-        }
-      }
-    }
-    if (!delivered && transient) retry.add(userId);
+    for (const sub of targets) jobs.push(() => sendAll(userId, sub, messages));
   }
+  const runJobs = async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) await job();
+  };
+  await Promise.all(Array.from({ length: MAX_PUSH_PARALLEL }, runJobs));
+  for (const userId of transient) if (!delivered.has(userId)) retry.add(userId);
   // A user whose alerts were not sent, or reached none of their browsers for a passing reason, gets them again next
   // check: their matches and cooldowns are taken back, so the aircraft count as new.
   for (const e of result.events) {

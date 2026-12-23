@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createECDH } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Aircraft } from "@/lib/aircraft";
 import { isPushEligible, newRuleState, RULE_COOLDOWN_MS, type AlertRule } from "@/lib/alert-rules";
@@ -10,6 +10,7 @@ import {
   evaluatePushRules,
   MAX_PUSH_CIRCLES,
   MAX_PUSH_FEED_AGE_MS,
+  MAX_PUSH_PARALLEL,
   MAX_PUSH_PER_USER,
   MAX_PUSH_SENDS,
   MAX_PUSH_SENDS_PER_USER,
@@ -434,6 +435,55 @@ describe("one check", () => {
     const next = deps({ loadData, aircraft: [plane()] });
     await runPushCheck(r.state, next.d);
     expect(next.sent).toHaveLength(30 - MAX_PUSH_SENDS);
+  });
+
+  it("sends side by side, a few at a time, so a hanging push service cannot hold the check for minutes", async () => {
+    const users = Array.from({ length: 25 }, (_, i) => "u" + i);
+    const loadData = async () => ({
+      subs: users.map((u) => sub(u)),
+      rules: users.map((u) => rule(u, "r1")),
+    });
+    const first = await runPushCheck(newRuleState(), deps({ loadData }).d);
+    vi.useFakeTimers();
+    try {
+      let open = 0;
+      let most = 0;
+      let sends = 0;
+      const hang = deps({
+        loadData,
+        aircraft: [plane()],
+        send: async () => {
+          sends += 1;
+          most = Math.max(most, ++open);
+          await new Promise((r) => setTimeout(r, 10_000));
+          open -= 1;
+          throw new Error("timeout");
+        },
+      });
+      const started = Date.now();
+      const done = runPushCheck(first.state, hang.d).then((r) => ({ r, ms: Date.now() - started }));
+      await vi.runAllTimersAsync();
+      const { r, ms } = await done;
+      expect(sends).toBe(MAX_PUSH_SENDS);
+      expect(most).toBe(MAX_PUSH_PARALLEL);
+      expect(ms).toBe(Math.ceil(MAX_PUSH_SENDS / MAX_PUSH_PARALLEL) * 10_000);
+      expect(r.report).toMatchObject({ sent: 0, failed: MAX_PUSH_SENDS, retried: 25 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts deletes in the same limit while sending side by side", async () => {
+    const users = Array.from({ length: 15 }, (_, i) => "u" + i);
+    const loadData = async () => ({
+      subs: users.map((u) => sub(u)),
+      rules: users.map((u) => rule(u, "r1")),
+    });
+    const first = await runPushCheck(newRuleState(), deps({ loadData }).d);
+    const gone = deps({ loadData, aircraft: [plane()], send: async () => 410 });
+    const r = await runPushCheck(first.state, gone.d);
+    expect(r.report).toMatchObject({ failed: 15, removed: MAX_PUSH_SENDS - 15 });
+    expect(gone.deleted).toHaveLength(MAX_PUSH_SENDS - 15);
   });
 
   it("does nothing without rules, and treats a failed feed as not loaded", async () => {
