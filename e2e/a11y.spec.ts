@@ -22,6 +22,8 @@ const TEXT_PAGES = [
   "/press",
   "/status",
   "/inspector",
+  "/airlines",
+  "/aircraft/N303SD",
 ];
 const ALL_PAGES = [...TEXT_PAGES, "/this-page-does-not-exist", "/"];
 

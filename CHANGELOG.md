@@ -14,6 +14,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Aircraft and airline pages (Phase 24n, without history): `/aircraft/<registration or hex>` shows where one aircraft is now, what the feed says about it, what this browser remembers of it, a Watch button and, for N-numbers, a link to the FAA registry. The aircraft panel links to it. `/airlines` lists the airline codes SkyDeck can name; choosing one opens the map with only that airline's aircraft (`/?airline=DLH`).
 - Aircraft panel: the squawk cell names the common non-emergency codes next to the code (1200 VFR North America, 7000 VFR Europe, 2000 no code assigned yet).
 - Airline names (operator display and filter): about 50 more ICAO designators (regional, low-cost, Middle East, Asian, African and cargo carriers) and a test that every designator is three capital letters with a name.
 - Press kit screenshots (Phase 23h): `/press` now lists four pictures (banner, desktop map, satellite map, phone map) in `public/press/`, copies of the README images with invented test aircraft. The test checks that every picture path the page prints is a real file.

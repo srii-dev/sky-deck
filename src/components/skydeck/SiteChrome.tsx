@@ -67,6 +67,7 @@ export function SiteHeader({ className }: { className?: string }) {
 
 const FOOTER_LINKS: { path: string; navLabel: string }[] = [
   ...SITE_PAGES.map((p) => ({ path: p.path, navLabel: p.navLabel })),
+  { path: "/airlines", navLabel: "Airline codes" },
   { path: "/whats-new", navLabel: "What's new" },
   { path: "/status", navLabel: "Status" },
   ...LEGAL_PAGES.map((p) => ({ path: p.path, navLabel: p.navLabel })),

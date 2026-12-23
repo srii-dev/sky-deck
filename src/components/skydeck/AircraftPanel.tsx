@@ -329,6 +329,12 @@ export function AircraftPanel(props: Props) {
           From the live feed&apos;s aircraft database. Many aircraft have no entry, so Unknown is
           common.
         </p>
+        <a
+          href={"/aircraft/" + a.hex}
+          className="mt-1 inline-flex min-h-6 items-center text-xs text-primary underline-offset-2 hover:underline"
+        >
+          Open this aircraft&apos;s page
+        </a>
       </div>
 
       <FlightCharts trail={props.trail} units={props.units} />

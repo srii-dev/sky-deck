@@ -23,10 +23,20 @@ export function mapActionFromSearch(search: string): "search" | "account" | null
   }
 }
 
-/** The same address without the open parameter (other parameters are kept). */
+/** The map with only one airline's aircraft shown (the Filters popover shows the choice and can reset it). */
+export const airlineMapUrl = (code: string): string => "/?airline=" + code;
+
+/** The airline code an address asks to filter by, or null. */
+export function airlineFromSearch(search: string): string | null {
+  const v = new URLSearchParams(search).get("airline")?.toUpperCase() ?? "";
+  return /^[A-Z]{3}$/.test(v) ? v : null;
+}
+
+/** The same address without the open and airline parameters (other parameters are kept). */
 export function withoutMapAction(search: string): string {
   const p = new URLSearchParams(search);
   p.delete("open");
+  p.delete("airline");
   const q = p.toString();
   return q ? "?" + q : "";
 }
@@ -39,6 +49,7 @@ export const SITEMAP_PATHS: readonly string[] = [
   "/privacy",
   "/terms",
   "/disclaimer",
+  "/airlines",
   "/help",
   "/whats-new",
   "/press",

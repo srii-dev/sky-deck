@@ -14,6 +14,8 @@ const PAGES = [
   "/whats-new",
   "/press",
   "/status",
+  "/airlines",
+  "/aircraft/N303SD",
 ];
 
 for (const path of PAGES) {

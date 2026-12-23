@@ -439,7 +439,7 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24k | Non-US weather, charts and airspace | The release sources are mostly US. |
 | 24l | Lightning layer from GOES GLM (if not done in 7d) |  |
 | 24m | Quiet hours and digest emails for alerts |  |
-| 24n | Airframe and airline pages | A page per registration (photos, incidents, recent flights) and per airline (fleet, routes) |  |
+| 24n | **Partly built:** `/aircraft/<registration or hex>` (live state, feed details, what this browser remembers, FAA registry link) and `/airlines` (codes, each opening the map filtered to that airline). Not built: past flights (needs history, 9b), photos and incidents (need licensed sources), and one page per airline (no fleet or route source, so it would be empty). Airframe and airline pages | A page per registration (photos, incidents, recent flights) and per airline (fleet, routes) |  |
 | 24o | Departures and arrivals boards | Airport boards with scheduled times | Needs a schedule source (see 24c). |
 | 24p | Arrival and delay predictions | Estimated arrival time and delay trends from stored history | Needs the 30-day history (9b). |
 | 24q | AR "planes overhead" | Point a phone at the sky to identify aircraft | Needs device sensors and careful accuracy notes. |
