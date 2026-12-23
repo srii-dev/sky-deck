@@ -17,10 +17,15 @@ export function downloadText(
   text: string,
   deps: DownloadDeps = {},
 ): boolean {
+  return downloadBlob(filename, new Blob([text], { type: mime }), deps);
+}
+
+/** The same for a file that already exists, such as a picture. */
+export function downloadBlob(filename: string, blob: Blob, deps: DownloadDeps = {}): boolean {
   const doc = deps.doc ?? (typeof document === "undefined" ? undefined : document);
   const urlApi = deps.urlApi ?? (typeof URL === "undefined" ? undefined : URL);
   if (!doc || !urlApi || typeof urlApi.createObjectURL !== "function") return false;
-  const url = urlApi.createObjectURL(new Blob([text], { type: mime }));
+  const url = urlApi.createObjectURL(blob);
   const a = doc.createElement("a");
   a.href = url;
   a.download = filename;

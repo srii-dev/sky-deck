@@ -197,6 +197,7 @@ for (const path of TEXT_PAGES) {
 
 const OPENERS = [
   "Filters",
+  "Share this view",
   "Map layers",
   "Saved views",
   "Watchlist",

@@ -22,6 +22,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Share menu (Phase 24e): the link button in the map tools is now Share this view, with Copy link, Save picture and, where the browser can, Share picture. The picture is the map without the panels plus a footer with the time, the selected aircraft and the credit of every map and data source shown. It is made in the browser; nothing is uploaded.
 - Quiet hours (Phase 24m): Settings has a daily window, in local time, in which alert messages wait; when it ends the page says once how many it held back. An emergency squawk of a watched item still shows. Closed-page alerts are held back in the same hours: the window and the time zone travel inside each copied rule, so no database change is needed. No digest emails (there is no email service).
 - Overhead alerts (Phase 24r): Alert rules has a Planes over my home setup, and plain English understands "passing over JFK". The rule matches an aircraft whose present track and speed take it within 1, 2 or 5 nm of the place in the next 5 minutes, and works while the page is closed too. The place is rounded to about 100 m and kept with the rule.
 - Aircraft panel: the squawk cell names the common non-emergency codes next to the code (1200 VFR North America, 7000 VFR Europe, 2000 no code assigned yet).
