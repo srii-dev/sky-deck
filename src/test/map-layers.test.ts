@@ -95,6 +95,14 @@ describe("alert area layers", () => {
     ]);
   });
 
+  it("keeps a circle across the date line together, from either side", () => {
+    for (const lon of [179.5, -179.5]) {
+      const lons = circleRing({ ...area, lat: 0, lon }, 16).map((p) => p[0]);
+      expect(Math.min(...lons)).toBeCloseTo(lon - 1, 1);
+      expect(Math.max(...lons)).toBeCloseTo(lon + 1, 1);
+    }
+  });
+
   it("adds once under the given layer, updates the data, and removes it all", () => {
     const m = fakeMap([TOP]);
     applyAlertAreas(m.map, [{ id: "a", area }], TOP.id);
