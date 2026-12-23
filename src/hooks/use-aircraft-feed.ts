@@ -29,6 +29,10 @@ export const POLL_MS = POLL_NORMAL_MS;
 /** Floor between a slow refresh finishing and the next start, so a long fetch cannot spin. */
 const MIN_GAP_MS = 1000;
 const MAX_TRAIL_POINTS = 600;
+/** Aircraft that are not selected keep a point only this often (plus their newest one), so a busy view stays small. */
+const TRAIL_THIN_MS = 12_000;
+/** About as much time as MAX_TRAIL_POINTS covers at full detail, so a click shows a trail as long as before. */
+const MAX_THIN_TRAIL_POINTS = 240;
 const FORGET_AFTER_MS = 15 * 60 * 1000;
 
 /** Coverage fetch tuning: each circle is its own server call. */
@@ -432,7 +436,13 @@ export function useAircraftFeed(
     for (const c of p.circles) take(c, true);
     if (prefetchRef.current) for (const c of planBuffer(vp, p)) take(c, false);
     for (const t of tiles.values()) t.dirty = false;
-    if (!lists.length) return;
+    // Nothing to show. When every tile in view has failed this counts like a poll whose requests all failed, so the last
+    // good aircraft are cleared on time. Tiles that have not answered yet (a new view) are not a failure.
+    if (
+      !lists.length &&
+      !(streamServingRef.current() && p.circles.every((c) => tiles.get(c.key)?.failed))
+    )
+      return;
     commit(
       finishResult({
         lists,
@@ -482,6 +492,8 @@ export function useAircraftFeed(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastStart = 0;
     let pollIndex = 0;
+    /** When the next refresh is due. A hidden tab passes it without a refresh. */
+    let dueAt = 0;
     (async () => {
       while (!cancelled) {
         const vp = vpRef.current;
@@ -522,6 +534,7 @@ export function useAircraftFeed(
           : didRefresh
             ? Math.max(MIN_GAP_MS, poll - elapsed)
             : poll;
+        if (didRefresh) dueAt = performance.now() + delay;
         await new Promise<void>((res) => {
           timer = setTimeout(res, delay);
           wakeRef.current = () => {
@@ -532,8 +545,15 @@ export function useAircraftFeed(
         wakeRef.current = null;
       }
     })();
+    // Browsers slow the timers of a hidden tab down, so a returning visitor would look at old data for a while.
+    // Only when a refresh is overdue: flipping tabs quickly keeps the normal pace, and a backoff still holds.
+    const onVisibility = () => {
+      if (!document.hidden && performance.now() >= dueAt) wakeRef.current?.();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       clearTimeout(timer);
       wakeRef.current?.();
     };
@@ -582,7 +602,8 @@ export function useAircraftFeed(
     return extra ? [...list, presentEmergency(extra, emergencyRef.current)] : list;
   }, [state.aircraft, selectedHex, inFeed, selectedQuery.data]);
 
-  // Position history for trails, accumulated from every poll.
+  // Position history for trails, accumulated from every poll: every point for the selected aircraft, a thinned one for
+  // the others, so that a click shows where the aircraft came from straight away.
   const historyRef = useRef(new Map<string, TrailPoint[]>());
   const [historyVersion, setHistoryVersion] = useState(0);
   useEffect(() => {
@@ -592,7 +613,7 @@ export function useAircraftFeed(
       const pts = h.get(a.hex) ?? [];
       const last = pts[pts.length - 1];
       if (!last || Math.abs(last.lat - a.lat) > 1e-5 || Math.abs(last.lon - a.lon) > 1e-5) {
-        pts.push({
+        const point: TrailPoint = {
           lat: a.lat,
           lon: a.lon,
           altFt: a.altFt,
@@ -601,8 +622,16 @@ export function useAircraftFeed(
           st: now - a.seenPos * 1000,
           gs: a.gs,
           vRate: a.vRate,
-        });
-        if (pts.length > MAX_TRAIL_POINTS) pts.splice(0, pts.length - MAX_TRAIL_POINTS);
+        };
+        const selected = a.hex === selectedHex;
+        const before = pts[pts.length - 2];
+        if (!selected && last && before && last.t - before.t < TRAIL_THIN_MS) {
+          pts[pts.length - 1] = point;
+        } else {
+          // One in, one out at the limit, so a trail that was selected before is not cut back.
+          pts.push(point);
+          if (pts.length > (selected ? MAX_TRAIL_POINTS : MAX_THIN_TRAIL_POINTS)) pts.shift();
+        }
         h.set(a.hex, pts);
       }
     }
@@ -611,7 +640,7 @@ export function useAircraftFeed(
       if (!lastPt || now - lastPt.t > FORGET_AFTER_MS) h.delete(hex);
     }
     setHistoryVersion((v) => v + 1);
-  }, [aircraft]);
+  }, [aircraft, selectedHex]);
 
   const trail = useMemo(
     () => (selectedHex ? [...(historyRef.current.get(selectedHex) ?? [])] : []),

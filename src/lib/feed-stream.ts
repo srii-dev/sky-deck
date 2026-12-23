@@ -29,6 +29,11 @@ const PING_MS = 20_000;
 export const MAX_STREAM_MS = 15 * 60 * 1000;
 /** A tile nobody watches is forgotten after this long (checked once per tick). */
 const IDLE_TILE_MS = 30_000;
+/**
+ * A copy older than this is not handed to a new stream; the browser drops it at the same age. No tick runs while nobody
+ * watches, so a tile left over from the last visitor can be any age, and during an outage a watched one can be too.
+ */
+const SNAPSHOT_MAX_MS = 45_000;
 export const MAX_TILES_PER_STREAM = 9;
 export const MAX_STREAMS = 2000;
 /** Streams one visitor (one address) may hold open at once: a few tabs, not a script. */
@@ -114,6 +119,8 @@ interface Tile {
   loaded: boolean;
   loading: boolean;
   lastStartAt: number;
+  /** When the last good answer came. */
+  goodAt: number;
   /** Ticks since a prefetch-only tile was last refreshed. */
   skips: number;
   /** The last message's provider details, for snapshots. */
@@ -257,6 +264,7 @@ export class FeedStreamHub {
           loaded: false,
           loading: false,
           lastStartAt: -Infinity,
+          goodAt: 0,
           skips: 0,
           source: "",
           ageMs: 0,
@@ -267,6 +275,8 @@ export class FeedStreamHub {
         this.tiles.set(key, tile);
       }
       tile.subs.add(sub);
+      // Counted as never loaded: it is refreshed now and every watcher then gets a full copy.
+      if (now - tile.goodAt > SNAPSHOT_MAX_MS) tile.loaded = false;
       if (!tile.loaded) needsLoad = true;
       if (!t.buffer) sub.view.add(key);
     }
@@ -408,6 +418,7 @@ export class FeedStreamHub {
     const hadBase = tile.loaded;
     tile.state = diff.next;
     tile.loaded = true;
+    tile.goodAt = now;
     tile.source = res.source;
     tile.ageMs = Math.round(res.ageMs ?? 0);
     tile.busy = !!res.busy;
