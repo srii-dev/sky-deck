@@ -38,6 +38,30 @@ describe("aircraft category sorting", () => {
     expect(classifyAircraft(null, "TB20").kind).toBe("light");
     expect(classifyAircraft(null, "TB21").kind).toBe("light");
   });
+  it("treats the C-130J like the other Hercules, and not as a business jet", () => {
+    expect(classifyAircraft(null, "C30J")).toEqual(classifyAircraft(null, "C130"));
+    expect(classifyAircraft(null, "C30J").label).toBe("Turboprop");
+  });
+  it.each([
+    ["widebody", "A306 A30B A332 A359 A35K A388 B744 B74S B763 B77W B789 B78X MD11 C17 C135 R135"],
+    ["narrowbody", "A20N A321 BCS3 B712 B738 B39M E145 E45X E75L E190 E295 CRJ9 CRJX RJ85 RJ1H"],
+    ["narrowbody", "AJ27 AN72 F100 J328 E390 P8 SU95"],
+    ["bizjet", "C25A C25M C55B C56X C68A CL35 GLEX GLF6 GA6C GALX LJ45 E35L E55P FA7X HDJT PC24"],
+    ["Turboprop", "AT76 DH8D SF34 B190 E120 E121 D228 C130 C160 C27J C295 AN26 P3 P180 MU2 AC90"],
+    ["light", "C172 C72R C82S P210 P28A P32R P32T PA32 P46T PAY2 SR22 DA42 DA50 DV20 M20P AA1"],
+    ["light", "BE20 BE36 BE58 BE9L BE9T B350 PC12 TBM9 KODI DH3T AT8T DR40 E300 A210 AR11 TB20"],
+    ["helicopter", "R44 EC35 AS32 AS3B AS50 AS65 A139 B06 B105 B407 S76 S64 H60 H500 G2CA MI2 MI8"],
+    ["glider", "GLID AS20 AS25 AS29 AS31 DG80 LS8 DUOD"],
+    ["drone", "Q4 Q9 MQ9 HRON TB2"],
+    // Fighters have no category: the map draws them by type code (aircraft-shape.ts).
+    ["generic", "F16 F35 EUFI A10 T38 SU27 MG29"],
+  ])("sorts common type codes: %s (%s)", (expected, codes) => {
+    const got = codes.split(" ").map((t) => {
+      const r = classifyAircraft(null, t);
+      return t + " " + (r.label === "Turboprop" ? r.label : r.kind);
+    });
+    expect(got).toEqual(codes.split(" ").map((t) => t + " " + expected));
+  });
   it("keeps only balloons and helicopters upright without heading", () => {
     expect(keepUprightWithoutHeading("balloon")).toBe(true);
     expect(keepUprightWithoutHeading("helicopter")).toBe(true);
