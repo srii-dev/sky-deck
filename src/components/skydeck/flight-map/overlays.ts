@@ -301,7 +301,7 @@ export function installOverlays(ctx: MapCtx): void {
   installAirportDetail(map, ctx.propsRef.current.basemap, terrainBeforeId(map));
   applyAlertAreas(map, ctx.propsRef.current.alertAreas ?? [], terrainBeforeId(map));
   applyNight(map, !!ctx.propsRef.current.nightShade, new Date(), terrainBeforeId(map));
-  // Radar, echo tops, advisories and pilot reports (Phase 7), below trails and aircraft.
+  // Radar, echo tops, lightning, advisories and pilot reports (Phase 7), below trails and aircraft.
   applyWeather(map, ctx.propsRef.current.weather ?? NO_WEATHER, terrainBeforeId(map));
   applyRouteAirspace(
     map,

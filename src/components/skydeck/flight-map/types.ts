@@ -64,8 +64,10 @@ export interface FlightMapProps {
   /** Area drawing: while on, a map click is reported to onPick instead of selecting something. */
   pickMode?: boolean | undefined;
   onPick?: ((point: [number, number]) => void) | undefined;
-  /** Weather layers to draw (radar, echo tops, advisories, pilot reports). */
+  /** Weather layers to draw (radar, echo tops, lightning, advisories, pilot reports). */
   weather?: WeatherMapState | undefined;
+  /** Whether the lightning pictures fail to load, reported whenever one fails or arrives. */
+  onLightningFailed?: ((failed: boolean) => void) | undefined;
   /** A click on a weather item (its id), or null when the click hit none. */
   onWeatherPick?: ((id: string | null) => void) | undefined;
   /** The route line and airspace areas to draw (Phase 8). */

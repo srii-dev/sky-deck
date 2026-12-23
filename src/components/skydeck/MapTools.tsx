@@ -32,6 +32,8 @@ export interface WeatherControls {
   onRadar: (v: boolean) => void;
   echoTops: boolean;
   onEchoTops: (v: boolean) => void;
+  lightning: boolean;
+  onLightning: (v: boolean) => void;
   advisories: boolean;
   onAdvisories: (v: boolean) => void;
   pireps: boolean;
@@ -341,6 +343,12 @@ export function MapTools({
               hint="Storm height, US only"
               checked={layers.weather.echoTops}
               onChange={layers.weather.onEchoTops}
+            />
+            <LayerRow
+              label="Lightning"
+              hint="Strikes in about the last 15 minutes, Americas and Pacific only"
+              checked={layers.weather.lightning}
+              onChange={layers.weather.onLightning}
             />
             <LayerRow
               label="SIGMETs and AIRMETs"

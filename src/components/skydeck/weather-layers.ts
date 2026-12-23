@@ -5,7 +5,7 @@ import { RADAR_MAX_ZOOM } from "@/lib/radar";
 import { hazardColor, SEVERITY_COLORS, type Advisory, type Pirep } from "@/lib/weather-advisories";
 
 /*
- * Weather map layers (Phase 7): precipitation radar, echo tops, SIGMET/AIRMET polygons and pilot reports.
+ * Weather map layers (Phase 7): precipitation radar, echo tops, lightning, SIGMET/AIRMET polygons and pilot reports.
  *
  * Like every overlay these are removed by a basemap switch, so applyWeather is called again from the map's
  * style.load handler as well as whenever the wanted state changes. It adds what is wanted, updates what exists
@@ -14,6 +14,8 @@ import { hazardColor, SEVERITY_COLORS, type Advisory, type Pirep } from "@/lib/w
  * Radar: RainViewer raster tiles (one source whose tile list is swapped to show another frame).
  * Echo tops: the Iowa Environmental Mesonet NEXRAD echo-top WMS layer `nexrad-eet-900913-conus` (US only, current
  * frame only; checked 2026-11-08: the capabilities list it and a GetMap request returned a PNG with CORS open).
+ * Lightning: NOAA nowCOAST's strike density WMS layer (Phase 24l). Its real answers have NOT been seen: the address was
+ * not reachable where this was written, so the map page says so when its pictures do not load.
  */
 
 export interface WeatherMapState {
@@ -21,6 +23,8 @@ export interface WeatherMapState {
   radarUrl: string | null;
   radarOpacity: number;
   echoTops: boolean;
+  /** Tile URL template for lightning (it changes when a new picture is due), or null when it is off. */
+  lightningUrl: string | null;
   advisories: Advisory[] | null;
   pireps: Pirep[] | null;
 }
@@ -29,6 +33,7 @@ export const NO_WEATHER: WeatherMapState = {
   radarUrl: null,
   radarOpacity: 0.7,
   echoTops: false,
+  lightningUrl: null,
   advisories: null,
   pireps: null,
 };
@@ -38,11 +43,29 @@ export const ECHO_TOPS_URL =
   "&layers=nexrad-eet-900913-conus&styles=&srs=EPSG:3857&format=image/png&transparent=true" +
   "&width=256&height=256&bbox={bbox-epsg-3857}";
 
+/** NOAA makes a new picture every 15 minutes; asking every 5 keeps the wait for it short. */
+export const LIGHTNING_REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * Strikes per square kilometre over the last 15 minutes on a grid of about 8 km. With no time in the request the
+ * service answers with its newest picture; `sd` is ours and only makes the browser ask again in each new period.
+ */
+export function lightningTileUrl(now: number): string {
+  return (
+    "https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows?service=WMS&version=1.1.1" +
+    "&request=GetMap&layers=ldn_lightning_strike_density&styles=&srs=EPSG:3857&format=image/png&transparent=true" +
+    "&width=256&height=256&bbox={bbox-epsg-3857}&sd=" +
+    Math.floor(now / LIGHTNING_REFRESH_MS)
+  );
+}
+
 export const WEATHER_IDS = {
   radarSource: "sd-radar",
   radarLayer: "sd-radar",
   echoSource: "sd-echotops",
   echoLayer: "sd-echotops",
+  lightningSource: "sd-lightning",
+  lightningLayer: "sd-lightning",
   advisorySource: "sd-advisories",
   advisoryFill: "sd-advisory-fill",
   advisoryLine: "sd-advisory-line",
@@ -167,6 +190,40 @@ export function applyWeather(map: MLMap, state: WeatherMapState, before?: string
     removeLayerAndSource(map, [ids.echoLayer], ids.echoSource);
   }
 
+  // Lightning
+  if (state.lightningUrl) {
+    const url = state.lightningUrl;
+    const src = map.getSource(ids.lightningSource) as
+      | (ReturnType<MLMap["getSource"]> & { tiles?: string[]; setTiles?: (t: string[]) => void })
+      | undefined;
+    if (!src) {
+      map.addSource(ids.lightningSource, {
+        type: "raster",
+        tiles: [url],
+        tileSize: 256,
+        // The grid is about 8 km, so closer tiles would only ask NOAA for the same squares again.
+        maxzoom: 7,
+        // The product covers 25 S to 80 N, from East Asia across the Pacific and the Americas to 0 degrees.
+        bounds: [-180, -25, 180, 80],
+      });
+    } else if (src.tiles?.[0] !== url) {
+      src.setTiles?.([url]);
+    }
+    if (!map.getLayer(ids.lightningLayer)) {
+      map.addLayer(
+        {
+          id: ids.lightningLayer,
+          type: "raster",
+          source: ids.lightningSource,
+          paint: { "raster-opacity": 0.75, "raster-fade-duration": 0 },
+        },
+        beforeId,
+      );
+    }
+  } else {
+    removeLayerAndSource(map, [ids.lightningLayer], ids.lightningSource);
+  }
+
   // SIGMET and AIRMET polygons
   if (state.advisories) {
     const data = advisoryCollection(state.advisories);
@@ -193,6 +250,25 @@ export function applyWeather(map: MLMap, state: WeatherMapState, before?: string
   } else {
     removeLayerAndSource(map, [ids.pirepLayer], ids.pirepSource);
   }
+}
+
+/**
+ * Tell `report` whether the lightning pictures load: true at the first one that fails, false once one arrives again.
+ * Without this a blocked or broken service would look the same as "no lightning". Returns a function that stops.
+ */
+export function watchLightning(map: MLMap, report: (failed: boolean) => void): () => void {
+  const onError = (e: unknown) => {
+    if ((e as { sourceId?: string }).sourceId === WEATHER_IDS.lightningSource) report(true);
+  };
+  const onData = (e: { sourceId?: string; tile?: unknown }) => {
+    if (e.sourceId === WEATHER_IDS.lightningSource && e.tile) report(false);
+  };
+  map.on("error", onError);
+  map.on("sourcedata", onData);
+  return () => {
+    map.off("error", onError);
+    map.off("sourcedata", onData);
+  };
 }
 
 export interface WeatherPick {

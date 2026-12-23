@@ -5,8 +5,11 @@ import {
   advisoryCollection,
   applyWeather,
   ECHO_TOPS_URL,
+  LIGHTNING_REFRESH_MS,
+  lightningTileUrl,
   NO_WEATHER,
   pirepCollection,
+  watchLightning,
   WEATHER_IDS,
 } from "@/components/skydeck/weather-layers";
 import type { Advisory, Pirep } from "@/lib/weather-advisories";
@@ -109,6 +112,7 @@ describe("applyWeather", () => {
       ...NO_WEATHER,
       radarUrl: "https://t/1/{z}/{x}/{y}.png",
       echoTops: true,
+      lightningUrl: lightningTileUrl(0),
       advisories: [ADV],
       pireps: [PIREP],
     };
@@ -118,12 +122,13 @@ describe("applyWeather", () => {
       [
         WEATHER_IDS.radarLayer,
         WEATHER_IDS.echoLayer,
+        WEATHER_IDS.lightningLayer,
         WEATHER_IDS.advisoryFill,
         WEATHER_IDS.advisoryLine,
         WEATHER_IDS.pirepLayer,
       ].sort(),
     );
-    expect(sources.size).toBe(4);
+    expect(sources.size).toBe(5);
     applyWeather(map, NO_WEATHER);
     expect(layers).toHaveLength(0);
     expect(sources.size).toBe(0);
@@ -142,11 +147,40 @@ describe("applyWeather", () => {
     );
   });
 
+  it("swaps the lightning pictures in place when a new period starts", () => {
+    const { map, sources, layers } = fakeMap();
+    const next = lightningTileUrl(LIGHTNING_REFRESH_MS);
+    applyWeather(map, { ...NO_WEATHER, lightningUrl: lightningTileUrl(0) });
+    applyWeather(map, { ...NO_WEATHER, lightningUrl: next });
+    expect(layers).toHaveLength(1);
+    expect(sources.get(WEATHER_IDS.lightningSource)?.tiles).toEqual([next]);
+  });
+
   it("does nothing on a removed map", () => {
     const { map, layers } = fakeMap();
     (map as unknown as { _removed: boolean })._removed = true;
     applyWeather(map, { ...NO_WEATHER, echoTops: true });
     expect(layers).toHaveLength(0);
+  });
+});
+
+describe("watchLightning", () => {
+  it("reports failures and recoveries of the lightning source only, until stopped", () => {
+    const handlers = new Map<string, (e: unknown) => void>();
+    const map = {
+      on: (type: string, fn: (e: unknown) => void) => handlers.set(type, fn),
+      off: (type: string) => handlers.delete(type),
+    } as unknown as MLMap;
+    const seen: boolean[] = [];
+    const stop = watchLightning(map, (f) => seen.push(f));
+    const sourceId = WEATHER_IDS.lightningSource;
+    handlers.get("error")?.({ sourceId: "other" });
+    handlers.get("error")?.({ sourceId });
+    handlers.get("sourcedata")?.({ sourceId }); // the source itself, no picture yet
+    handlers.get("sourcedata")?.({ sourceId, tile: {} });
+    expect(seen).toEqual([true, false]);
+    stop();
+    expect(handlers.size).toBe(0);
   });
 });
 
@@ -158,6 +192,15 @@ describe("weather geojson", () => {
     const p = pirepCollection([PIREP]);
     expect(p.features[0]?.geometry.coordinates).toEqual([-71, 42]);
     expect(p.features[0]?.properties).toMatchObject({ id: "p1", color: "#f59e0b" });
+  });
+
+  it("asks NOAA for lightning with one address per period", () => {
+    const url = lightningTileUrl(0);
+    expect(url.startsWith("https://nowcoast.noaa.gov/")).toBe(true);
+    expect(url).toContain("{bbox-epsg-3857}");
+    expect(url).toContain("transparent=true");
+    expect(lightningTileUrl(LIGHTNING_REFRESH_MS - 1)).toBe(url);
+    expect(lightningTileUrl(LIGHTNING_REFRESH_MS)).not.toBe(url);
   });
 
   it("uses a transparent EPSG:3857 WMS url for echo tops", () => {

@@ -100,7 +100,7 @@ export const LEGAL_PAGES: readonly LegalPage[] = [
       {
         heading: "What other companies see",
         paragraphs: [
-          `Your browser requests map tiles${serverFlags().satellite ? " and imagery" : ""} directly from OpenFreeMap${serverFlags().satellite ? ", Esri" : ""} and AWS, radar from RainViewer${serverFlags().acars ? ", and, only when you open it, ACARS messages from Airframes" : ""}. Those providers can see your network address and the area you are viewing. If you send feedback, it goes to GitHub, where it is public. The status page asks the data providers whether they are answering, from our server, not from your browser. The fonts are served by this site, not by Google.`,
+          `Your browser requests map tiles${serverFlags().satellite ? " and imagery" : ""} directly from OpenFreeMap${serverFlags().satellite ? ", Esri" : ""} and AWS, radar from RainViewer, lightning from NOAA while that layer is on${serverFlags().acars ? ", and, only when you open it, ACARS messages from Airframes" : ""}. Those providers can see your network address and the area you are viewing. If you send feedback, it goes to GitHub, where it is public. The status page asks the data providers whether they are answering, from our server, not from your browser. The fonts are served by this site, not by Google.`,
         ],
       },
       {

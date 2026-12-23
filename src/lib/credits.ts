@@ -111,6 +111,24 @@ const ALL_CREDITS: readonly CreditEntry[] = [
     links: [{ label: "mesonet.agron.iastate.edu", href: "https://mesonet.agron.iastate.edu" }],
   },
   {
+    id: "nowcoast",
+    group: "Aircraft and flight data",
+    name: "NOAA nowCOAST",
+    usedFor:
+      "Lightning strike density on the map (the Americas, the Pacific and the western Atlantic)",
+    credit:
+      "Lightning strike density from the NWS Ocean Prediction Center through NOAA nowCOAST, derived from the Vaisala NLDN and GLD360 networks.",
+    licence:
+      "US government data. The product description (read 2026-12-23) says this gridded product is a derived product and acceptable for distribution to the public; the single strikes behind it are not public and are not used. No endorsement by NOAA is implied.",
+    links: [
+      { label: "nowcoast.noaa.gov", href: "https://nowcoast.noaa.gov" },
+      {
+        label: "Product description",
+        href: "https://ocean.weather.gov/lightning/lightning_pdd.php",
+      },
+    ],
+  },
+  {
     id: "faa-nas",
     group: "Aircraft and flight data",
     name: "FAA NAS Status",

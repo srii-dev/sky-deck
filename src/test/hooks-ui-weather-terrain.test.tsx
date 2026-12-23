@@ -52,7 +52,13 @@ const radarIndex = (times: number[], host = "https://tilecache.rainviewer.com") 
   radar: { past: times.map((t) => ({ time: t, path: "/v2/radar/f" + t })) },
 });
 
-const OFF: WeatherChoices = { radar: false, echoTops: false, advisories: false, pireps: false };
+const OFF: WeatherChoices = {
+  radar: false,
+  echoTops: false,
+  lightning: false,
+  advisories: false,
+  pireps: false,
+};
 
 describe("useWeatherLayers", () => {
   type P = { c: WeatherChoices; v: Viewport | null };
@@ -170,6 +176,21 @@ describe("useWeatherLayers", () => {
     } as Viewport;
     const { result } = mount({ ...OFF, pireps: true }, view);
     await waitFor(() => expect(result.current.pirepFailed).toBe(true));
+  });
+
+  it("gives lightning a new address in each period while it is on, and none when off", () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    try {
+      const { result, rerender } = mount({ ...OFF, lightning: true });
+      const first = result.current.state.lightningUrl;
+      expect(first).toContain("ldn_lightning_strike_density");
+      act(() => void vi.advanceTimersByTime(5 * 60 * 1000));
+      expect(result.current.state.lightningUrl).not.toBe(first);
+      rerender({ c: OFF, v: null });
+      expect(result.current.state.lightningUrl).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("passes the echo tops switch straight through", () => {

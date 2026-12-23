@@ -938,3 +938,48 @@ test("Discord alerts: a webhook is tested, kept in this browser only, and gets t
   await expect(address).toHaveValue("");
   expect(await page.evaluate(() => localStorage.getItem("skydeck:discord"))).toBeNull();
 });
+
+test("Lightning: off by default, says when its pictures do not load, and draws them once they do", async ({
+  page,
+}) => {
+  let up = false;
+  const asked: URL[] = [];
+  // A 1 by 1 pixel PNG stands in for NOAA's picture.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page.route("https://nowcoast.noaa.gov/**", (route) => {
+    asked.push(new URL(route.request().url()));
+    return up
+      ? route.fulfill({
+          contentType: "image/png",
+          headers: { "access-control-allow-origin": "*" },
+          body: png,
+        })
+      : route.abort();
+  });
+  await openMap(page);
+  await page.getByRole("button", { name: "Layers" }).click();
+  const lightning = page.getByRole("switch", { name: /^Lightning/ });
+  await expect(lightning).not.toBeChecked();
+  expect(asked).toHaveLength(0);
+
+  await lightning.click();
+  const notice = page.getByRole("status").filter({ hasText: "Lightning could not be loaded" });
+  await expect(notice).toHaveCount(1);
+  expect(asked[0]?.searchParams.get("layers")).toBe("ldn_lightning_strike_density");
+  // The map filled in the area of each tile.
+  expect(asked[0]?.searchParams.get("bbox")?.split(",").map(Number).every(Number.isFinite)).toBe(
+    true,
+  );
+
+  up = true;
+  await lightning.click();
+  await expect(notice).toHaveCount(0);
+  const arrived = page.waitForResponse(/nowcoast\.noaa\.gov/);
+  await lightning.click();
+  await arrived;
+  await expect(lightning).toBeChecked();
+  await expect(notice).toHaveCount(0);
+});
