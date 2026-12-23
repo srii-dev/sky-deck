@@ -12,11 +12,20 @@ const src = vi.hoisted(() => ({
   count: 0,
   loadFeedCached: vi.fn(),
   restoreQuota: vi.fn(),
+  restoreLookupQuota: vi.fn(),
+  lookups: 0,
+  searchAircraftCached: vi.fn(),
 }));
 
 vi.mock("@/lib/adsb-sources", () => ({
   loadFeedCached: src.loadFeedCached,
   restoreQuota: src.restoreQuota,
+  restoreLookupQuota: src.restoreLookupQuota,
+  searchAircraftCached: src.searchAircraftCached,
+  lookupQuotaSnapshot: () => ({
+    search: { ...freshQuotaState(), month: { key: "2026-11", count: src.lookups } },
+    follow: freshQuotaState(),
+  }),
   snapFeedCircle: (lat: number, lon: number, radiusNm: number) => ({ lat, lon, radiusNm }),
   quotaSnapshot: (): QuotaState => ({
     ...freshQuotaState(),
@@ -117,6 +126,28 @@ describe("FeedHub", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("saves both counters after a lookup that was counted, and restores the caps", async () => {
+    const ctx = fakeCtx();
+    const hub = new FeedHub(ctx as never, {});
+    await ctx.ready;
+    src.searchAircraftCached.mockImplementation(async () => {
+      src.count += 1;
+      src.lookups += 1;
+      return { aircraft: [] };
+    });
+    expect(await hub.search("UAL1", "search")).toEqual({ aircraft: [] });
+    expect(ctx.writes.map((w) => w.key)).toEqual(["lookupQuota", "quota"]);
+    src.searchAircraftCached.mockResolvedValue({ aircraft: [] });
+    await hub.search("UAL1", "search");
+    expect(ctx.writes).toHaveLength(2);
+
+    const saved = ctx.data.get("lookupQuota");
+    const again = fakeCtx({ lookupQuota: saved });
+    new FeedHub(again as never, {});
+    await again.ready;
+    expect(src.restoreLookupQuota).toHaveBeenCalledWith(saved);
   });
 
   it("does not save when loading fails", async () => {

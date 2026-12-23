@@ -1,8 +1,9 @@
 import { DATA_BUSY_MESSAGE, type Aircraft, type FeedResponse } from "./aircraft";
 import { isMilitaryFlag, parseYear } from "./aircraft-details";
 import { classifyAircraft } from "./aircraft-kind";
-import { ADSBLOL_FREE_LIMITS, QuotaGuard, type QuotaState } from "./quota-guard";
+import { ADSBLOL_FREE_LIMITS, QuotaGuard, shareOfLimits, type QuotaState } from "./quota-guard";
 import { budgetFromEnv, RefreshBudget, STALE_HARD_MS } from "./refresh-budget";
+import { createSearchCache, FOLLOW_TTL_MS, SEARCH_TTL_MS } from "./search-cache";
 import { adsbLolHeaders } from "./server-config.server";
 import { upstreamUrl } from "./upstream-override";
 import {
@@ -130,6 +131,22 @@ export function setFeedBudgetPerMinute(perMinute: number) {
 let quota: QuotaGuard | null = null;
 const getQuota = () => (quota ??= new QuotaGuard(ADSBLOL_FREE_LIMITS));
 const ADSBLOL_API = "https://api.adsb.lol/";
+
+/** Why one aircraft is looked up: somebody typed a search, or a selected aircraft is outside the map's data. */
+export type LookupKind = "search" | "follow";
+/**
+ * The most of the key's allowance each kind of lookup may use, over all visitors, so the map always keeps at least half.
+ * Of the free key: following 51 requests an hour and 170 a day, searches 76 an hour and 255 a day. Past it a lookup
+ * skips adsb.lol and asks the second provider only.
+ */
+const LOOKUP_SHARE: Record<LookupKind, number> = { follow: 0.2, search: 0.3 };
+const newLookupQuota = (kind: LookupKind, state?: QuotaState) =>
+  new QuotaGuard(shareOfLimits(ADSBLOL_FREE_LIMITS, LOOKUP_SHARE[kind]), state);
+const freshLookupQuotas = (): Record<LookupKind, QuotaGuard> => ({
+  search: newLookupQuota("search"),
+  follow: newLookupQuota("follow"),
+});
+let lookupQuotas = freshLookupQuotas();
 const keyedAdsbLol = (url: string) => Object.keys(adsbLolHeaders(url)).length > 0;
 /**
  * How old a copy may be and still be served instead of a refresh the key's allowance cannot spare. Older ones count
@@ -151,8 +168,22 @@ export function restoreQuota(state: QuotaState) {
   quota = new QuotaGuard(ADSBLOL_FREE_LIMITS, state);
 }
 
+export type LookupQuotaState = Record<LookupKind, QuotaState>;
+export function lookupQuotaSnapshot(): LookupQuotaState {
+  return { search: lookupQuotas.search.snapshot(), follow: lookupQuotas.follow.snapshot() };
+}
+export function restoreLookupQuota(state: LookupQuotaState) {
+  lookupQuotas = {
+    search: newLookupQuota("search", state.search),
+    follow: newLookupQuota("follow", state.follow),
+  };
+}
+
 export function resetAdsbSourceState() {
   quota = null;
+  lookupQuotas = freshLookupQuotas();
+  lookupCaches.search.clear();
+  lookupCaches.follow.clear();
   budget = null;
   sourceBackoff.clear();
   feedCache.clear();
@@ -205,14 +236,20 @@ async function takeSlot(
   return true;
 }
 
-export async function getJson(url: string, timeoutMs = 6000, deps?: SourceDeps): Promise<unknown> {
+export async function getJson(
+  url: string,
+  timeoutMs = 6000,
+  deps?: SourceDeps,
+  /** Set for a lookup of one aircraft: it also counts against that kind's share. */
+  lookup?: LookupKind,
+): Promise<unknown> {
   const fetchImpl = deps?.fetchImpl ?? fetch;
-  if (
-    url.startsWith(ADSBLOL_API) &&
-    keyedAdsbLol(url) &&
-    !getQuota().take((deps?.now ?? Date.now)())
-  ) {
-    throw quotaError();
+  if (url.startsWith(ADSBLOL_API) && keyedAdsbLol(url)) {
+    const now = (deps?.now ?? Date.now)();
+    const share = lookup && lookupQuotas[lookup];
+    if (share && !share.canSend(now)) throw quotaError();
+    if (!getQuota().take(now)) throw quotaError();
+    share?.take(now);
   }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -535,13 +572,59 @@ const READSB_HOSTS = [
   ["airplanes.live", "https://api.airplanes.live/v2"],
 ] as const;
 
-export async function searchAircraftSources(q: string, deps?: SourceDeps): Promise<SearchResult> {
+const lookupCaches = {
+  search: createSearchCache<SearchResult>(SEARCH_TTL_MS),
+  follow: createSearchCache<SearchResult>(FOLLOW_TTL_MS),
+};
+
+/** Cached and shared lookup, as `loadFeedCached` is for tiles. Positions from the cache are aged. */
+export async function searchAircraftCached(
+  q: string,
+  kind: LookupKind,
+  deps?: SourceDeps,
+): Promise<SearchResult> {
+  const clock = deps?.now ?? Date.now;
+  const cache = lookupCaches[kind];
+  const hit = cache.get(q, clock());
+  if (hit) {
+    const ageS = Math.max(0, clock() - hit.at) / 1000;
+    return {
+      ...hit.value,
+      aircraft: hit.value.aircraft.map((a) => ({ ...a, seenPos: a.seenPos + ageS })),
+    };
+  }
+  return coalesce(
+    `${kind}:${q}`,
+    async () => {
+      const value = await searchAircraftSources(q, deps, kind);
+      cache.set(q, value, clock());
+      return value;
+    },
+    {
+      maxMs: (deps?.deadlineMs ?? FEED_DEADLINE_MS) + WAITER_MARGIN_MS,
+      onTimeout: searchUnavailable,
+    },
+  );
+}
+
+/** The answer when nobody could be asked. */
+export const searchUnavailable = (): SearchResult => ({
+  aircraft: [],
+  error: "Search unavailable right now",
+  busy: true,
+});
+
+export async function searchAircraftSources(
+  q: string,
+  deps?: SourceDeps,
+  kind: LookupKind = "search",
+): Promise<SearchResult> {
   // Callers clean the text first; a query that is too short after cleaning asks nobody.
   if (q.length < 2) return { aircraft: [] };
   const attempts: string[] = [];
   if (/^[0-9A-F]{6}$/.test(q)) attempts.push(`hex/${q.toLowerCase()}`);
-  attempts.push(`callsign/${q}`);
-  attempts.push(`reg/${q}`);
+  // A followed aircraft is known by its hex: when that finds nothing, the other two would only cost requests.
+  if (kind === "search") attempts.push(`callsign/${q}`, `reg/${q}`);
   const clock = deps?.now ?? Date.now;
   const started = clock();
   const deadline = deps?.deadlineMs ?? FEED_DEADLINE_MS;
@@ -580,7 +663,7 @@ export async function searchAircraftSources(q: string, deps?: SourceDeps): Promi
       }
       try {
         const list = parseReadsb(
-          await getJson(`${base}/${path}`, Math.min(timeout, afterWait), deps),
+          await getJson(`${base}/${path}`, Math.min(timeout, afterWait), deps, kind),
         );
         if (list.length) {
           sourceBackoff.delete(name);
@@ -598,5 +681,5 @@ export async function searchAircraftSources(q: string, deps?: SourceDeps): Promi
     }
     if (!sourceFailed) return { aircraft: [], ...(busy ? { busy } : {}) };
   }
-  return { aircraft: [], error: "Search unavailable right now", busy: true };
+  return searchUnavailable();
 }

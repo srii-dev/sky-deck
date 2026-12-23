@@ -1,5 +1,11 @@
 import type { FeedResponse } from "./aircraft";
-import { loadFeedCached } from "./adsb-sources";
+import {
+  loadFeedCached,
+  searchAircraftCached,
+  searchUnavailable,
+  type LookupKind,
+  type SearchResult,
+} from "./adsb-sources";
 import {
   createTimerStreamHub,
   parseStreamTiles,
@@ -15,6 +21,7 @@ import {
 
 interface FeedHubStub {
   load(lat: number, lon: number, radiusNm: number): Promise<FeedResponse>;
+  search(q: string, kind: LookupKind): Promise<SearchResult>;
   fetch?(request: Request): Promise<Response>;
 }
 interface FeedHubNamespace {
@@ -47,6 +54,24 @@ export async function loadFeedShared(
     }
   }
   return local(lat, lon, radiusNm);
+}
+
+/**
+ * Aircraft lookups go through the same object, so they count against the same adsb.lol key allowance as the map. When
+ * the object fails there is no local lookup: this instance has its own empty counter and could overspend the key.
+ */
+export async function searchShared(
+  q: string,
+  kind: LookupKind,
+  local: typeof searchAircraftCached = searchAircraftCached,
+): Promise<SearchResult> {
+  const hub = feedHub();
+  if (!hub) return local(q, kind);
+  try {
+    return await hub.search(q, kind);
+  } catch {
+    return searchUnavailable();
+  }
 }
 
 let localStream: FeedStreamHub | null = null;

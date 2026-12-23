@@ -33,10 +33,12 @@ vi.mock("@tanstack/react-start/server", () => ({
   getRequestHeader: (name: string) => (name === "cf-connecting-ip" ? server.ip : undefined),
   setResponseHeader: (name: string, value: string) => server.headers.push([name, value]),
 }));
-vi.mock("@/lib/feed-hub.server", () => ({ loadFeedShared: server.loadFeed }));
+vi.mock("@/lib/feed-hub.server", () => ({
+  loadFeedShared: server.loadFeed,
+  searchShared: server.search,
+}));
 vi.mock("@/lib/adsb-sources", async (original) => ({
   ...(await original<typeof import("@/lib/adsb-sources")>()),
-  searchAircraftSources: server.search,
   getJson: server.getJson,
 }));
 
@@ -112,21 +114,26 @@ describe("searchAircraft", () => {
     expect(server.search).not.toHaveBeenCalled();
   });
 
-  it("cleans the query and answers a repeat from the cache", async () => {
+  it("cleans the query and asks the shared object", async () => {
     server.search.mockResolvedValue({ aircraft: [{ hex: "abc123" }] });
-    const first = await call("  n-12 3?x ");
-    expect(server.search).toHaveBeenCalledWith("N-123X");
-    await expect(call("N-123X")).resolves.toEqual(first);
-    expect(server.search).toHaveBeenCalledTimes(1);
+    await expect(call("  n-12 3?x ")).resolves.toEqual({ aircraft: [{ hex: "abc123" }] });
+    expect(server.search).toHaveBeenCalledWith("N-123X", "search");
   });
 
-  it("limits new searches per visitor but still serves cached ones", async () => {
-    for (let i = 0; i < 30; i++) await call("LIM" + i);
+  it("takes only a hex as following", async () => {
+    await searchAircraft({ data: { q: "abc123", follow: true } });
+    expect(server.search).toHaveBeenLastCalledWith("ABC123", "follow");
+    await searchAircraft({ data: { q: "UAL123", follow: true } });
+    expect(server.search).toHaveBeenLastCalledWith("UAL123", "search");
+  });
 
+  it("limits searches per visitor", async () => {
+    for (let i = 0; i < 30; i++) await call("LIM" + i);
     await expect(call("LIM30")).resolves.toMatchObject({ aircraft: [], busy: true });
     expect(server.headers).toEqual([NO_STORE]);
     expect(server.search).toHaveBeenCalledTimes(30);
-    await expect(call("LIM29")).resolves.toEqual({ aircraft: [] });
+    newVisitor();
+    await expect(call("LIM30")).resolves.toEqual({ aircraft: [] });
   });
 });
 

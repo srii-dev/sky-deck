@@ -7,6 +7,7 @@ import type { Viewport } from "@/components/skydeck/map-config";
 import { POLL_MS, useAircraftFeed } from "@/hooks/use-aircraft-feed";
 import { useLostSelection } from "@/hooks/use-lost-selection";
 import { getAircraftFeed, searchAircraft } from "@/lib/adsb.functions";
+import { FOLLOW_POLL_MS } from "@/lib/selected-lookup";
 import {
   DATA_BUSY_MESSAGE,
   LAST_GOOD_MAX_MS,
@@ -482,8 +483,27 @@ describe("useAircraftFeed selected aircraft", () => {
     const { result } = setup({ vp: single(), hex: "eee555" });
     await tick(0);
     await tick(0);
-    expect(search).toHaveBeenCalledWith({ data: { q: "eee555" } });
+    expect(search).toHaveBeenCalledWith({ data: { q: "eee555", follow: true } });
     expect(result.current.aircraft.map((a) => a.hex)).toEqual(["aaa111", "eee555"]);
+  });
+
+  it("looks it up every 30 s, and keeps the last answer for two minutes while lookups fail", async () => {
+    feed.mockImplementation(async () => ok([plane("aaa111")]));
+    search.mockResolvedValue({ aircraft: [plane("eee555", { seenPos: 1 })] });
+    const { result } = setup({ vp: single(), hex: "eee555" });
+    await tick(0);
+    await tick(0);
+    search.mockResolvedValue({ aircraft: [], busy: true, error: "Search unavailable right now" });
+    await tick(4 * POLL_MS + 10);
+    expect(search).toHaveBeenCalledTimes(1);
+    const old = result.current.aircraft.find((a) => a.hex === "eee555");
+    // The position is not passed off as new: it ages between the lookups.
+    expect(old!.seenPos).toBeGreaterThan(20);
+    await tick(60_000);
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(result.current.aircraft.map((a) => a.hex)).toContain("eee555");
+    await tick(60_000);
+    expect(result.current.aircraft.map((a) => a.hex)).toEqual(["aaa111"]);
   });
 
   it("does not look up a selected aircraft that is already in the feed", async () => {
@@ -606,12 +626,12 @@ describe("useLostSelection", () => {
     feed.mockImplementation(async () => ok([plane("aaa111")]));
     mount();
     search.mockRejectedValue(new Error("offline"));
-    await polls(3);
+    await polls(10);
     search.mockResolvedValue({ aircraft: [], busy: true, error: "Too many searches." });
-    await polls(3);
+    await polls(10);
     search.mockResolvedValue({ aircraft: [], busy: true });
     await polls(20);
-    expect(search.mock.calls.length).toBeGreaterThan(20);
+    expect(search.mock.calls.length).toBeGreaterThan(7);
     expect(lost).not.toHaveBeenCalled();
   });
 
@@ -634,7 +654,8 @@ describe("useLostSelection", () => {
     expect(search).toHaveBeenCalled();
     expect(lost).not.toHaveBeenCalled();
     there = false;
-    await polls(most + 4);
+    // Decided by the first lookup after the minute; lookups are 30 s apart.
+    await polls(most + 1 + Math.ceil(FOLLOW_POLL_MS / POLL_MS));
     expect(lost).toHaveBeenCalledWith("SKD555");
   });
 

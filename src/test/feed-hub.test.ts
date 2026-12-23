@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FeedResponse } from "@/lib/aircraft";
-import { feedPushOff, loadFeedShared, openFeedStream } from "@/lib/feed-hub.server";
+import { feedPushOff, loadFeedShared, openFeedStream, searchShared } from "@/lib/feed-hub.server";
 
 const g = globalThis as { __env__?: unknown };
 const answer = (tag: string) => ({ aircraft: [], tag }) as unknown as FeedResponse;
@@ -43,6 +43,32 @@ describe("loadFeedShared", () => {
     };
     const local = vi.fn(async () => answer("local"));
     expect(await loadFeedShared(1, 2, 75, local)).toEqual(answer("local"));
+  });
+});
+
+describe("searchShared", () => {
+  afterEach(() => {
+    delete g.__env__;
+  });
+  const local = vi.fn(async () => ({ aircraft: [], source: "local" }));
+
+  it("searches locally only when there is no shared object", async () => {
+    expect(await searchShared("UAL1", "search", local)).toEqual({ aircraft: [], source: "local" });
+    expect(local).toHaveBeenCalledWith("UAL1", "search");
+  });
+
+  it("asks the shared object, and never spends the key locally when that fails", async () => {
+    local.mockClear();
+    const search = vi.fn(async () => ({ aircraft: [], source: "hub" }));
+    g.__env__ = { FEED_HUB: { idFromName: () => "id", get: () => ({ search }) } };
+    expect(await searchShared("ABC123", "follow", local)).toEqual({ aircraft: [], source: "hub" });
+    expect(search).toHaveBeenCalledWith("ABC123", "follow");
+    search.mockRejectedValue(new Error("down"));
+    expect(await searchShared("ABC123", "follow", local)).toMatchObject({
+      busy: true,
+      error: "Search unavailable right now",
+    });
+    expect(local).not.toHaveBeenCalled();
   });
 });
 
