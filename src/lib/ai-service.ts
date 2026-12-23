@@ -60,9 +60,10 @@ export class AiUnavailableError extends Error {
   }
 }
 
+/** Daily call counts. The key is a provider name, or `task:<name>` for the per-task cap. */
 export interface AiBudgetStore {
-  used(provider: AiProviderName, day: string): number;
-  add(provider: AiProviderName, day: string, count: number): void;
+  used(key: string, day: string): number;
+  add(key: string, day: string, count: number): void;
 }
 
 export interface CachedAnswer {
@@ -175,6 +176,11 @@ export interface AiServiceOptions {
   providers: readonly AiProvider[];
   /** Calls allowed per provider per UTC day. A provider without an entry is not used. */
   dailyBudget: Partial<Record<AiProviderName, number>>;
+  /**
+   * Calls allowed per task per UTC day, over all visitors and providers (answers from the cache do not count). For
+   * tasks whose input is free text from the browser, so they cannot be used up the whole provider budget.
+   */
+  taskDailyCaps?: Record<string, number>;
   /** Calls allowed per provider in any 60 s. A provider without an entry has no per-minute limit. */
   perMinute?: Partial<Record<AiProviderName, number>>;
   /** The kill switch. */
@@ -212,6 +218,16 @@ export function createAiService(opts: AiServiceOptions) {
     }
 
     const day = utcDay(t);
+    const taskCap = opts.taskDailyCaps?.[req.task];
+    if (taskCap !== undefined && budgets.used("task:" + req.task, day) >= taskCap) {
+      throw new AiUnavailableError(
+        "budget",
+        "This AI feature has reached its daily limit. Try again tomorrow.",
+      );
+    }
+    // Charged once, when a provider is first actually called: a request that is turned away (busy, provider
+    // budget used up, disabled) made no call and does not use up the task's allowance.
+    let taskCharged = false;
     let busy = 0;
     let failed = 0;
     for (const provider of opts.providers) {
@@ -234,6 +250,10 @@ export function createAiService(opts: AiServiceOptions) {
       // Count the attempt before it is made: a failing provider must not be hammered either.
       times.push(t);
       budgets.add(name, day, 1);
+      if (taskCap !== undefined && !taskCharged) {
+        budgets.add("task:" + req.task, day, 1);
+        taskCharged = true;
+      }
       const ctrl = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       // Raced, not only signalled: the Workers AI binding takes no signal and a hung call would never fall back.
