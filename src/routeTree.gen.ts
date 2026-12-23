@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as AirlinesRouteImport } from './routes/airlines'
 import { Route as DisclaimerRouteImport } from './routes/disclaimer'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InspectorRouteImport } from './routes/inspector'
@@ -22,6 +23,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WhatsNewRouteImport } from './routes/whats-new'
+import { Route as AircraftIdRouteImport } from './routes/aircraft.$id'
 import { Route as ApiCspReportRouteImport } from './routes/api.csp-report'
 import { Route as ApiFeedStreamRouteImport } from './routes/api.feed-stream'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
@@ -34,6 +36,11 @@ const IndexRoute = IndexRouteImport.update({
 const AboutRoute = AboutRouteImport.update({
   id: '/about',
   path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AirlinesRoute = AirlinesRouteImport.update({
+  id: '/airlines',
+  path: '/airlines',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DisclaimerRoute = DisclaimerRouteImport.update({
@@ -91,6 +98,11 @@ const WhatsNewRoute = WhatsNewRouteImport.update({
   path: '/whats-new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AircraftIdRoute = AircraftIdRouteImport.update({
+  id: '/aircraft/$id',
+  path: '/aircraft/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCspReportRoute = ApiCspReportRouteImport.update({
   id: '/api/csp-report',
   path: '/api/csp-report',
@@ -110,6 +122,7 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/airlines': typeof AirlinesRoute
   '/disclaimer': typeof DisclaimerRoute
   '/help': typeof HelpRoute
   '/inspector': typeof InspectorRoute
@@ -121,6 +134,7 @@ export interface FileRoutesByFullPath {
   '/status': typeof StatusRoute
   '/terms': typeof TermsRoute
   '/whats-new': typeof WhatsNewRoute
+  '/aircraft/$id': typeof AircraftIdRoute
   '/api/csp-report': typeof ApiCspReportRoute
   '/api/feed-stream': typeof ApiFeedStreamRoute
   '/api/health': typeof ApiHealthRoute
@@ -128,6 +142,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/airlines': typeof AirlinesRoute
   '/disclaimer': typeof DisclaimerRoute
   '/help': typeof HelpRoute
   '/inspector': typeof InspectorRoute
@@ -139,6 +154,7 @@ export interface FileRoutesByTo {
   '/status': typeof StatusRoute
   '/terms': typeof TermsRoute
   '/whats-new': typeof WhatsNewRoute
+  '/aircraft/$id': typeof AircraftIdRoute
   '/api/csp-report': typeof ApiCspReportRoute
   '/api/feed-stream': typeof ApiFeedStreamRoute
   '/api/health': typeof ApiHealthRoute
@@ -147,6 +163,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/airlines': typeof AirlinesRoute
   '/disclaimer': typeof DisclaimerRoute
   '/help': typeof HelpRoute
   '/inspector': typeof InspectorRoute
@@ -158,6 +175,7 @@ export interface FileRoutesById {
   '/status': typeof StatusRoute
   '/terms': typeof TermsRoute
   '/whats-new': typeof WhatsNewRoute
+  '/aircraft/$id': typeof AircraftIdRoute
   '/api/csp-report': typeof ApiCspReportRoute
   '/api/feed-stream': typeof ApiFeedStreamRoute
   '/api/health': typeof ApiHealthRoute
@@ -167,6 +185,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/airlines'
     | '/disclaimer'
     | '/help'
     | '/inspector'
@@ -178,6 +197,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/terms'
     | '/whats-new'
+    | '/aircraft/$id'
     | '/api/csp-report'
     | '/api/feed-stream'
     | '/api/health'
@@ -185,6 +205,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/airlines'
     | '/disclaimer'
     | '/help'
     | '/inspector'
@@ -196,6 +217,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/terms'
     | '/whats-new'
+    | '/aircraft/$id'
     | '/api/csp-report'
     | '/api/feed-stream'
     | '/api/health'
@@ -203,6 +225,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/about'
+    | '/airlines'
     | '/disclaimer'
     | '/help'
     | '/inspector'
@@ -214,6 +237,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/terms'
     | '/whats-new'
+    | '/aircraft/$id'
     | '/api/csp-report'
     | '/api/feed-stream'
     | '/api/health'
@@ -222,6 +246,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  AirlinesRoute: typeof AirlinesRoute
   DisclaimerRoute: typeof DisclaimerRoute
   HelpRoute: typeof HelpRoute
   InspectorRoute: typeof InspectorRoute
@@ -233,6 +258,7 @@ export interface RootRouteChildren {
   StatusRoute: typeof StatusRoute
   TermsRoute: typeof TermsRoute
   WhatsNewRoute: typeof WhatsNewRoute
+  AircraftIdRoute: typeof AircraftIdRoute
   ApiCspReportRoute: typeof ApiCspReportRoute
   ApiFeedStreamRoute: typeof ApiFeedStreamRoute
   ApiHealthRoute: typeof ApiHealthRoute
@@ -252,6 +278,13 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/about'
       preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/airlines': {
+      id: '/airlines'
+      path: '/airlines'
+      fullPath: '/airlines'
+      preLoaderRoute: typeof AirlinesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/disclaimer': {
@@ -331,6 +364,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WhatsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/aircraft/$id': {
+      id: '/aircraft/$id'
+      path: '/aircraft/$id'
+      fullPath: '/aircraft/$id'
+      preLoaderRoute: typeof AircraftIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/csp-report': {
       id: '/api/csp-report'
       path: '/api/csp-report'
@@ -358,6 +398,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  AirlinesRoute: AirlinesRoute,
   DisclaimerRoute: DisclaimerRoute,
   HelpRoute: HelpRoute,
   InspectorRoute: InspectorRoute,
@@ -369,6 +410,7 @@ const rootRouteChildren: RootRouteChildren = {
   StatusRoute: StatusRoute,
   TermsRoute: TermsRoute,
   WhatsNewRoute: WhatsNewRoute,
+  AircraftIdRoute: AircraftIdRoute,
   ApiCspReportRoute: ApiCspReportRoute,
   ApiFeedStreamRoute: ApiFeedStreamRoute,
   ApiHealthRoute: ApiHealthRoute,

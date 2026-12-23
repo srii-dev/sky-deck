@@ -763,6 +763,40 @@ test(
   },
 );
 
+test("an aircraft page shows the live state, watches it, and opens the map", async ({ page }) => {
+  await openMap(page);
+  await pick(page, "SKD303", "SKD303");
+  await panel(page).getByRole("link", { name: "Open this aircraft's page" }).click();
+  await expect(page).toHaveURL(/\/aircraft\/a5c303$/);
+  const main = page.locator("main");
+  await expect(main.getByRole("heading", { level: 1, name: "N303SD" })).toBeVisible();
+  await expect(main.getByRole("status")).toContainText("In level flight as SKD303");
+  await expect(main.getByText("35,000 ft")).toBeVisible();
+  await expect(main.getByText(/Last opened .* as flight SKD303/)).toBeVisible();
+  await main.getByRole("button", { name: "Watch", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Watching" })).toBeVisible();
+  expect(await contrastFailures(page)).toEqual([]);
+  expect(await smallTargets(page, main)).toEqual([]);
+  await main.getByRole("link", { name: "Show it on the map" }).click();
+  await expect(heading(page, "SKD303")).toBeVisible();
+
+  // An aircraft nobody receives, and an address that is no aircraft.
+  await page.goto("/aircraft/N1ZZ");
+  await expect(page.getByRole("status")).toContainText("Not received at the moment");
+  expect((await page.goto("/aircraft/nonsense"))!.status()).toBe(404);
+});
+
+test("an airline from the list opens the map with only its aircraft", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("skydeck:guide-seen", "1"));
+  await page.goto("/airlines");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Find an airline or a code").fill("lufthansa");
+  await page.getByRole("link", { name: /^Lufthansa\s*DLH/ }).click();
+  // The stub's invented flights belong to no airline, so the filter leaves none.
+  await expect(count(page, `0/${COUNT} ac`)).toBeVisible();
+  await expect(page).not.toHaveURL(/airline=/);
+});
+
 test("Traffic statistics count the loaded aircraft, and a record selects its aircraft", async ({
   page,
 }) => {

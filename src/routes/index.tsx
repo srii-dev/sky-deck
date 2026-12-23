@@ -98,7 +98,12 @@ import { pollIntervalMs, readFlagPref, STORAGE_KEYS, writeFlagPref } from "@/lib
 import { escapeTarget, SEARCH_INPUT_ID, stepAircraft, type ShortcutAction } from "@/lib/shortcuts";
 import { UNIT_LABELS, type UnitSystem } from "@/lib/units";
 import { APP_NAME, APP_TAGLINE } from "@/config/brand";
-import { mapActionFromSearch, webApplicationJsonLd, withoutMapAction } from "@/lib/site-meta";
+import {
+  airlineFromSearch,
+  mapActionFromSearch,
+  webApplicationJsonLd,
+  withoutMapAction,
+} from "@/lib/site-meta";
 import { COLOR_MODE_KEY, normalizeColorMode, type ColorMode } from "@/lib/airline-colors";
 import { embedCode, isEmbed } from "@/lib/embed";
 import { useNotifyPrefs } from "@/hooks/use-notify-prefs";
@@ -227,10 +232,12 @@ function SkyDeck() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  // Links from the site header (Phase 15d): focus the search box or open the account dialog, then tidy the address.
+  // Links from other pages: focus the search box, open the account dialog or show one airline, then tidy the address.
   useEffect(() => {
     const action = mapActionFromSearch(window.location.search);
-    if (!action) return;
+    const airline = airlineFromSearch(window.location.search);
+    if (airline) setFilters((f) => ({ ...f, airline }));
+    if (!action && !airline) return;
     window.history.replaceState(
       window.history.state,
       "",
@@ -238,7 +245,8 @@ function SkyDeck() {
     );
     if (action === "account") setAccountOpen(true);
     // The search box exists once the page has rendered.
-    else window.setTimeout(() => document.getElementById(SEARCH_INPUT_ID)?.focus(), 300);
+    else if (action === "search")
+      window.setTimeout(() => document.getElementById(SEARCH_INPUT_ID)?.focus(), 300);
   }, []);
   // Sign-in state is shared with the lists that sync. It only contacts Supabase once the account dialog was
   // opened or this browser already holds a saved session.

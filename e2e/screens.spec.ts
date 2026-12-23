@@ -40,6 +40,8 @@ const PAGES: { slug: string; path: string; h1: boolean; status: number }[] = [
   { slug: "whats-new", path: "/whats-new", h1: true, status: 200 },
   { slug: "press", path: "/press", h1: true, status: 200 },
   { slug: "status", path: "/status", h1: true, status: 200 },
+  { slug: "airlines", path: "/airlines", h1: true, status: 200 },
+  { slug: "aircraft", path: "/aircraft/N303SD", h1: true, status: 200 },
   { slug: "look-up", path: "/look-up", h1: true, status: 200 },
   { slug: "inspector", path: "/inspector", h1: false, status: 200 },
   { slug: "not-found", path: "/this-page-does-not-exist", h1: false, status: 404 },
