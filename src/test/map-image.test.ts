@@ -24,6 +24,7 @@ const LAYERS: MapImageInfo["layers"] = {
   echoTops: false,
   weatherReports: false,
   airspace: false,
+  route: false,
   source: "adsb.lol",
 };
 const INFO: MapImageInfo = {
@@ -60,8 +61,18 @@ describe("the footer", () => {
       echoTops: true,
       weatherReports: true,
       airspace: true,
+      route: true,
     });
-    for (const s of ["Esri", "Mapzen", "RainViewer", "Iowa", "NOAA", "FAA", "OpenStreetMap"])
+    for (const s of [
+      "Esri",
+      "Mapzen",
+      "RainViewer",
+      "Iowa",
+      "NOAA",
+      "FAA",
+      "Virtual Radar",
+      "OpenStreetMap",
+    ])
       expect(c).toContain(s);
   });
 

@@ -887,7 +887,9 @@ function SkyDeck() {
         radar: radarOn,
         echoTops: echoTopsOn,
         weatherReports: advisoriesOn || pirepsOn,
-        airspace: airspaceControlledOn || airspaceSpecialOn,
+        // What the map is given to draw, so nothing can be on the picture without its credit.
+        airspace: !!routeAirspace.airspace?.length,
+        route: !!routeAirspace.route,
         source: feed.source,
       },
     };

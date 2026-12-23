@@ -15,7 +15,10 @@ export interface MapImageLayers {
   echoTops: boolean;
   /** SIGMETs, AIRMETs or pilot reports. */
   weatherReports: boolean;
+  /** Class B, C and D or special use areas. */
   airspace: boolean;
+  /** The line between the selected flight's origin and destination. */
+  route: boolean;
   /** Provider of the latest aircraft positions. */
   source?: string | null | undefined;
 }
@@ -49,6 +52,7 @@ export function imageCredit(l: MapImageLayers): string {
   if (l.echoTops) parts.push("Echo tops: Iowa Environmental Mesonet");
   if (l.weatherReports) parts.push("Weather: NOAA Aviation Weather Center");
   if (l.airspace) parts.push("Airspace: FAA");
+  if (l.route) parts.push("Route: Virtual Radar Server standing data / adsb.lol");
   return parts.join(" · ");
 }
 
@@ -123,6 +127,10 @@ export async function composeMapImage(
     ctx.font = font;
     return ctx.measureText(s).width;
   };
+  // A canvas does not wait for a web font by itself. Without it the text is drawn in the system font.
+  await Promise.all([headFont, textFont, smallFont].map((f) => document.fonts.load(f))).catch(
+    () => undefined,
+  );
   const time = imageTime(info);
   const caption = imageCaption(info);
   const rows: { text: string; font: string; color: string; height: number }[] = [

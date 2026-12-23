@@ -42,6 +42,7 @@ interface Props {
 export function PointPhone({ state, pose, sky, adjust, onAdjust, onStart, onStop }: Props) {
   const [camera, setCamera] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState(false);
+  const [asking, setAsking] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const running = state === "waiting" || state === "lay-flat" || state === "on";
   const runningRef = useRef(running);
@@ -65,6 +66,7 @@ export function PointPhone({ state, pose, sky, adjust, onAdjust, onStart, onStop
   const toggleCamera = async () => {
     if (camera) return setCamera(null);
     setCameraError(false);
+    setAsking(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
@@ -74,6 +76,8 @@ export function PointPhone({ state, pose, sky, adjust, onAdjust, onStart, onStop
       else stream.getTracks().forEach((t) => t.stop());
     } catch {
       setCameraError(true);
+    } finally {
+      setAsking(false);
     }
   };
 
@@ -123,7 +127,13 @@ export function PointPhone({ state, pose, sky, adjust, onAdjust, onStart, onStop
             </p>
           )}
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => void toggleCamera()}>
+            {/* Off while the browser asks for permission, so a second tap cannot open a second camera. */}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={asking}
+              onClick={() => void toggleCamera()}
+            >
               {camera ? <CameraOff /> : <Camera />}
               {camera ? "Turn the camera off" : "Show the camera"}
             </Button>

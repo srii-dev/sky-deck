@@ -825,7 +825,9 @@ test("Look up lists the aircraft over a typed place, with directions, and opens 
     // Repeated, as a real sensor does: the page starts listening a moment after the tap.
     setInterval(
       () =>
-        window.dispatchEvent(new DeviceOrientationEvent(name, { alpha: 0, beta: 120, gamma: 0 })),
+        window.dispatchEvent(
+          new DeviceOrientationEvent(name, { absolute: true, alpha: 0, beta: 120, gamma: 0 }),
+        ),
       100,
     );
   });
