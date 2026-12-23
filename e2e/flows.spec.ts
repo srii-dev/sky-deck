@@ -874,3 +874,67 @@ test("Look up lists the aircraft over a typed place, with directions, and opens 
   await row.getByRole("link", { name: /^Open on the map.*SKD303/ }).click();
   await expect(page).toHaveURL(/hex=a5c303/);
 });
+
+test("Discord alerts: a webhook is tested, kept in this browser only, and gets the page's alerts", async ({
+  page,
+}) => {
+  // Discord itself is never contacted: the browser's requests to it end here.
+  const token = "e2e-invented-token_".repeat(4);
+  const posts: { content: string; allowed_mentions: unknown }[] = [];
+  let status = 404;
+  await page.route("https://discord.com/**", async (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (route.request().method() === "POST") posts.push(route.request().postDataJSON());
+    await route.fulfill({ status, headers });
+  });
+  const leaks: string[] = [];
+  page.on("request", (r) => {
+    const elsewhere = !r.url().startsWith("https://discord.com/");
+    if (elsewhere && (r.url() + (r.postData() ?? "")).includes(token)) leaks.push(r.url());
+  });
+
+  await openMap(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const address = settings.getByLabel("Discord webhook address");
+  const connect = settings.getByRole("button", { name: "Connect and send a test" });
+  await address.fill("https://example.test/api/webhooks/123456789012345678/" + token);
+  await connect.click();
+  await expect(settings.getByText("This is not a Discord webhook address.")).toBeVisible();
+  expect(posts).toHaveLength(0);
+
+  await address.fill("https://discord.com/api/webhooks/123456789012345678/" + token);
+  await connect.click();
+  await expect(settings.getByText("Discord does not know this webhook.")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("skydeck:discord"))).toBeNull();
+
+  status = 200;
+  await connect.click();
+  await expect(settings.getByText("Sent. Look in your Discord channel.")).toBeVisible();
+  await expect(settings.getByRole("switch", { name: /Send alerts to Discord/ })).toBeChecked();
+  await expect(settings.getByText("ending in 5678")).toBeVisible();
+  // Once saved, the address is not shown again.
+  expect(await settings.innerHTML()).not.toContain(token);
+  expect(await contrastFailures(page, settings)).toEqual([]);
+  expect(await smallTargets(page, settings)).toEqual([]);
+
+  // SKD711 squawks 7700, so watching it raises an alert as soon as the map has loaded it.
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "skydeck:watchlist",
+      JSON.stringify([{ kind: "aircraft", key: "a5c711", label: "N711SD", addedAt: 1 }]),
+    ),
+  );
+  posts.length = 0;
+  await page.reload();
+  await expect.poll(() => posts.length, { timeout: 30_000 }).toBe(1);
+  expect(posts[0]!.content).toContain("SKD711 is squawking general emergency code 7700");
+  expect(posts[0]!.content).toContain("/aircraft/a5c711");
+  expect(posts[0]!.allowed_mentions).toEqual({ parse: [] });
+  expect(leaks).toEqual([]);
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await settings.getByRole("button", { name: "Remove webhook" }).click();
+  await expect(address).toHaveValue("");
+  expect(await page.evaluate(() => localStorage.getItem("skydeck:discord"))).toBeNull();
+});

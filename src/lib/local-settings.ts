@@ -10,6 +10,7 @@ import { ALERT_RULES_KEY } from "./alert-rules";
 import { COLLECTION_KEY } from "./collection";
 import { COLOR_MODE_KEY } from "./airline-colors";
 import { NOTIFY_KEY } from "./notify-prefs";
+import { DISCORD_KEY } from "./discord-alerts";
 import { QUIET_KEY } from "./quiet-hours";
 import { THEME_KEY } from "./theme";
 import { FLIGHT_STAGES_KEY } from "./flight-stage";
@@ -42,6 +43,8 @@ export const STORAGE_KEYS = {
   notify: NOTIFY_KEY,
   /** Daily window in which alert messages wait (Phase 24m). */
   quietHours: QUIET_KEY,
+  /** The visitor's Discord webhook and its switch (Phase 24u). Secret: not in the data export. */
+  discord: DISCORD_KEY,
   /** Aircraft colour: altitude (default) or airline. */
   colorBy: COLOR_MODE_KEY,
   /** Alerts for watched items (default on). */

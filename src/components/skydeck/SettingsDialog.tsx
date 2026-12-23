@@ -25,6 +25,8 @@ import { THEME_LABELS, THEME_PREFS, type ThemePref } from "@/lib/theme";
 import { UNIT_LABELS, type UnitSystem } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import type { Basemap } from "./map-config";
+import { DiscordAlerts } from "./DiscordAlerts";
+import type { DiscordApi } from "@/hooks/use-discord-alerts";
 import { returnFocus } from "@/lib/return-focus";
 
 export interface SettingsProps {
@@ -61,6 +63,8 @@ export interface SettingsProps {
   /** The daily window in which alert messages wait (Phase 24m). */
   quiet: QuietHours;
   onQuiet: (patch: Partial<QuietHours>) => void;
+  /** Alerts to the visitor's own Discord channel (Phase 24u). */
+  discord: DiscordApi;
   onOpenShortcuts: () => void;
   onOpenCredits: () => void;
   onOpenAccount: () => void;
@@ -211,9 +215,9 @@ export function SettingsDialog(p: SettingsProps) {
             />
           ))}
           <p className="text-xs text-muted-foreground">
-            These are messages inside the page only. Alerts while SkyDeck is closed are a separate
-            switch under Watchlist, Alert rules. The alerts switch in the Watchlist turns the first
-            three off at once.
+            These are messages inside the page. Discord, below, can copy the first three. Alerts
+            while SkyDeck is closed are a separate switch under Watchlist, Alert rules. The alerts
+            switch in the Watchlist turns the first three off at once.
           </p>
         </Section>
 
@@ -251,6 +255,10 @@ export function SettingsDialog(p: SettingsProps) {
             In your local time. The page says how many messages it held back when quiet hours end.
             Alerts while SkyDeck is closed are held back in the same hours and are not sent later.
           </p>
+        </Section>
+
+        <Section title="Discord">
+          <DiscordAlerts discord={p.discord} />
         </Section>
 
         <Section title="Aircraft colour">
@@ -391,7 +399,8 @@ export function SettingsDialog(p: SettingsProps) {
         <Section title="Your data">
           <p className="text-xs text-muted-foreground">
             Saved views, recent searches, these settings and your last map position live only in
-            this browser.
+            this browser. The download leaves out a Discord webhook address, because it works like a
+            password.
           </p>
           <Button type="button" variant="secondary" className="h-10 w-full" onClick={exportData}>
             <Download /> Download my data (JSON)

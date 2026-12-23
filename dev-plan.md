@@ -446,7 +446,7 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24r | **Built in Phase 24:** an alert rule condition for an aircraft whose present track and speed take it close to a place in the next 5 minutes, with a Planes over my home setup. Overhead alerts, "A heavy jet will pass over your home" | Straight-line estimate. Checked with invented aircraft only; closed-page delivery waits for 10f to be switched on. |
 | 24s | **Partly built:** a Traffic statistics dialog for the aircraft loaded now and this page session (Filters, Traffic statistics). Not built: anything over days or weeks, which needs stored history (9b). Statistics pages | Busiest airports, most common types, records | Needs stored history. |
 | 24t | Aircraft type encyclopedia | Type pages with specifications and photos | Needs an open source with a clear licence. |
-| 24u | Chat bot and calendar integrations | Discord or Telegram alerts, calendar feeds for watched flights |  |
+| 24u | **Discord built in Phase 24:** alert messages copied from the page to the visitor's own webhook, straight from the browser, only while the map is open and showing. Checked against a stand-in only. Chat bot and calendar integrations | Discord or Telegram alerts, calendar feeds for watched flights | Sending while SkyDeck is closed would mean keeping the webhook address, a secret, on the server. Telegram needs a bot token, which cannot live in the browser safely. Calendar feeds need a schedule source (24c). |
 | 24v | Public API for others | Read-only API for hobby projects | Only with strong rate limits; check provider terms first. |
 | 24w | Data contribution | Own ADS-B and ACARS receivers feeding community networks | Ties to 19d and 6e. |
 

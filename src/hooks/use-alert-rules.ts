@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import type { NotifyAlert } from "@/hooks/use-discord-alerts";
 import type { HoldMessage } from "@/hooks/use-quiet-hours";
 import type { Aircraft } from "@/lib/aircraft";
 import {
@@ -57,6 +58,8 @@ export function useAlertRules(opts: {
   onShow: (hex: string) => void;
   /** Quiet hours: true keeps the message back. */
   hold?: HoldMessage | undefined;
+  /** Also gets every message shown here (Discord alerts). */
+  notify?: NotifyAlert | undefined;
 }): AlertRulesApi {
   const { aircraft, enabled, onShow } = opts;
   const [rules, setRules] = useState<AlertRule[]>([]);
@@ -67,6 +70,8 @@ export function useAlertRules(opts: {
   onShowRef.current = onShow;
   const holdRef = useRef(opts.hold);
   holdRef.current = opts.hold;
+  const notifyRef = useRef(opts.notify);
+  notifyRef.current = opts.notify;
 
   const reload = useCallback(() => setRules(loadRules()), []);
   // Read this browser's rules after the first render (not during server rendering).
@@ -93,6 +98,7 @@ export function useAlertRules(opts: {
       if (holdRef.current?.()) continue;
       const action = e.hex ? { label: "Show", onClick: () => onShowRef.current(e.hex) } : undefined;
       toast(e.title, { description: e.detail, ...(action ? { action } : {}), duration: 8000 });
+      notifyRef.current?.(e);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aircraft, enabled]);
