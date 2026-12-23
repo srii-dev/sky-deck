@@ -1,14 +1,14 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { searchAircraft } from "@/lib/adsb.functions";
 import type { Aircraft } from "@/lib/aircraft";
+import { selectedLookup } from "@/lib/selected-lookup";
 import { MISSING_KEEP_MS } from "@/lib/smooth-motion";
 
 /**
  * Calls `onLost` when the selected aircraft is really gone, so the page can deselect it.
  *
- * While a selected aircraft is not in the feed, use-aircraft-feed.ts looks it up by hex on every refresh. This reads
+ * While a selected aircraft is not in the feed, use-aircraft-feed.ts looks it up by hex every FOLLOW_POLL_MS. This reads
  * those answers from the query cache and sends no request itself. Aircraft drop out of coverage and come back, so one
  * that was shown gets as long as the map keeps its fading icon; one that never appeared (an old link) is given up at
  * the first finished lookup. A lookup that failed, or was only partly answered, says nothing about the aircraft.
@@ -20,11 +20,7 @@ export function useLostSelection(
   paused: boolean,
   onLost: (name: string) => void,
 ): void {
-  const lookup = useQuery({
-    queryKey: ["aircraft-hex", selectedHex],
-    queryFn: () => searchAircraft({ data: { q: selectedHex! } }),
-    enabled: false,
-  });
+  const lookup = useQuery({ ...selectedLookup(selectedHex), enabled: false });
   const onLostRef = useRef(onLost);
   onLostRef.current = onLost;
   const present = !!selected;
@@ -42,7 +38,7 @@ export function useLostSelection(
 
   const { data, dataUpdatedAt } = lookup;
   useEffect(() => {
-    if (!selectedHex || present || paused || !data || data.busy || data.error) return;
+    if (!selectedHex || present || paused || !data || data.busy) return;
     if (data.aircraft.some((a) => a.hex === selectedHex)) return;
     // Also skips an answer remembered from an earlier selection of the same aircraft.
     const { shown, name, since } = last.current;

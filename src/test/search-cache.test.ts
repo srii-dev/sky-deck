@@ -1,27 +1,35 @@
 import { describe, expect, it } from "vitest";
 
 import { createKeyedLimiter } from "@/lib/rate-limit";
-import { createSearchCache, HEX_SEARCH_TTL_MS, SEARCH_TTL_MS } from "@/lib/search-cache";
+import { FOLLOW_POLL_MS } from "@/lib/selected-lookup";
+import { createSearchCache, FOLLOW_TTL_MS, SEARCH_TTL_MS } from "@/lib/search-cache";
 
 describe("search cache", () => {
   it("keeps real answers, empty ones too, for the query's lifetime", () => {
-    const c = createSearchCache<{ aircraft: number[]; busy?: boolean; error?: string }>();
+    const c = createSearchCache<{ aircraft: number[]; busy?: boolean; error?: string }>(
+      SEARCH_TTL_MS,
+    );
     c.set("UAL123", { aircraft: [1] }, 0);
     c.set("NOPE", { aircraft: [] }, 0);
-    expect(c.get("UAL123", SEARCH_TTL_MS - 1)).toEqual({ aircraft: [1] });
-    expect(c.get("NOPE", 1000)).toEqual({ aircraft: [] });
+    expect(c.get("UAL123", SEARCH_TTL_MS - 1)).toEqual({ at: 0, value: { aircraft: [1] } });
+    expect(c.get("NOPE", 1000)).toEqual({ at: 0, value: { aircraft: [] } });
     expect(c.get("UAL123", SEARCH_TTL_MS)).toBeNull();
   });
 
-  it("keeps a hex answer only as long as a feed tile, so a followed aircraft stays fresh", () => {
-    const c = createSearchCache<{ busy?: boolean }>();
-    c.set("A1B2C3", {}, 0);
-    expect(c.get("A1B2C3", HEX_SEARCH_TTL_MS - 1)).not.toBeNull();
-    expect(c.get("A1B2C3", HEX_SEARCH_TTL_MS)).toBeNull();
+  it("forgets a followed aircraft before its next lookup, so each lookup gets a new position", () => {
+    expect(FOLLOW_TTL_MS).toBeLessThan(FOLLOW_POLL_MS);
+  });
+
+  it("keeps an answer from the second provider, but not an empty one while the first was busy", () => {
+    const c = createSearchCache<{ aircraft: number[]; busy?: boolean }>(SEARCH_TTL_MS);
+    c.set("FOUND", { aircraft: [1], busy: true }, 0);
+    c.set("EMPTY", { aircraft: [], busy: true }, 0);
+    expect(c.get("FOUND", 1)).not.toBeNull();
+    expect(c.get("EMPTY", 1)).toBeNull();
   });
 
   it("does not keep busy or failed answers, and stays bounded", () => {
-    const c = createSearchCache<{ busy?: boolean; error?: string }>();
+    const c = createSearchCache<{ busy?: boolean; error?: string }>(SEARCH_TTL_MS);
     c.set("A", { busy: true }, 0);
     c.set("B", { error: "x" }, 0);
     expect(c.size()).toBe(0);

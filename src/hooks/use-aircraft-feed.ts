@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getAircraftFeed, searchAircraft } from "@/lib/adsb.functions";
+import { getAircraftFeed } from "@/lib/adsb.functions";
 import {
   isEmergency,
   nextEmergencyMemory,
@@ -23,6 +23,7 @@ import {
 import { planBuffer, planCoverage, wideCircleDue, type Circle } from "@/lib/coverage";
 import { heldAircraft } from "@/lib/feed-delta";
 import { POLL_NORMAL_MS } from "@/lib/local-settings";
+import { FOLLOW_KEEP_MS, FOLLOW_POLL_MS, selectedLookup } from "@/lib/selected-lookup";
 import type { TrailPoint, Viewport } from "@/components/skydeck/map-config";
 
 export const POLL_MS = POLL_NORMAL_MS;
@@ -588,10 +589,11 @@ export function useAircraftFeed(
   const hasFeed = state.fetchedAt != null;
   const inFeed = !!selectedHex && state.aircraft.some((a) => a.hex === selectedHex);
   const selectedQuery = useQuery({
-    queryKey: ["aircraft-hex", selectedHex],
-    queryFn: () => searchAircraft({ data: { q: selectedHex! } }),
+    ...selectedLookup(selectedHex),
     enabled: !!selectedHex && hasFeed && !inFeed,
-    refetchInterval: pollMs,
+    refetchInterval: Math.max(pollMs, FOLLOW_POLL_MS),
+    // An aircraft that leaves and enters the view is not looked up again each time.
+    staleTime: FOLLOW_POLL_MS,
     refetchOnWindowFocus: false,
   });
 
@@ -599,8 +601,12 @@ export function useAircraftFeed(
     const list = state.aircraft;
     if (!selectedHex || inFeed) return list;
     const extra = selectedQuery.data?.aircraft.find((a) => a.hex === selectedHex);
-    return extra ? [...list, presentEmergency(extra, emergencyRef.current)] : list;
-  }, [state.aircraft, selectedHex, inFeed, selectedQuery.data]);
+    const ageMs = Math.max(0, Date.now() - selectedQuery.dataUpdatedAt);
+    if (!extra || ageMs > FOLLOW_KEEP_MS) return list;
+    // Aged like a copied tile, so the map does not take an old position for a new one.
+    const aged = { ...extra, seenPos: extra.seenPos + ageMs / 1000 };
+    return [...list, presentEmergency(aged, emergencyRef.current)];
+  }, [state.aircraft, selectedHex, inFeed, selectedQuery.data, selectedQuery.dataUpdatedAt]);
 
   // Position history for trails, accumulated from every poll: every point for the selected aircraft, a thinned one for
   // the others, so that a click shows where the aircraft came from straight away.
