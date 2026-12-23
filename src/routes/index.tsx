@@ -1360,7 +1360,7 @@ function SkyDeck() {
         open={acarsOpen}
         onOpenChange={setAcarsOpen}
         aircraft={allAircraft}
-        onSelectAircraft={(hex) => setSelectedHex(hex)}
+        onSelectAircraft={onSelect}
       />
       <CollectionDialog
         open={collectionOpen}
