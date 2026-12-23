@@ -205,6 +205,63 @@ describe("useFeedStream", () => {
     expect(sources()).toHaveLength(3);
   });
 
+  const refuse = () =>
+    act(() => {
+      latest().readyState = 2;
+      latest().emit("error");
+    });
+
+  it("waits out the pause after a failure even when the tiles change", async () => {
+    let wishes = [wish("40,-74,100")];
+    const { result, rerender } = renderHook(() => useFeedStream(wishes, true, () => undefined));
+    await tick(0);
+    refuse();
+    for (let i = 1; i <= 5; i++) {
+      wishes = [wish(`${40 + i},-74,100`)];
+      rerender();
+      await tick(1000);
+    }
+    expect(sources()).toHaveLength(1);
+    expect(result.current.status).toBe("failed");
+    // The retry comes at its time, for the tiles in view by then.
+    await tick(RETRY_FIRST_MS - 5000 + 10);
+    expect(sources()).toHaveLength(2);
+    expect(latest().url).toBe(streamUrl(wishes));
+    // The pans did not count as failures either: the next pause is the second one.
+    refuse();
+    await tick(2 * RETRY_FIRST_MS + 10);
+    await tick(10);
+    expect(sources()).toHaveLength(3);
+    // Once it works again, a pan opens the next stream at once.
+    act(() => latest().hello());
+    wishes = [wish("50,-74,100")];
+    rerender();
+    await tick(300);
+    expect(sources()).toHaveLength(4);
+  });
+
+  it("opens no retry in a hidden page, and none early because the page came back", async () => {
+    const setHidden = (h: boolean) => {
+      hidden = h;
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    };
+    const wishes = [wish("40,-74,100")];
+    renderHook(() => useFeedStream(wishes, true, () => undefined));
+    await tick(0);
+    refuse();
+    setHidden(true);
+    await tick(25_000);
+    setHidden(false);
+    await tick(1000);
+    expect(sources()).toHaveLength(1);
+    setHidden(true);
+    await tick(60_000);
+    expect(sources()).toHaveLength(1);
+    setHidden(false);
+    await tick(0);
+    expect(sources()).toHaveLength(2);
+  });
+
   it("fails after three connection errors in a row, but not when messages arrive in between", async () => {
     const wishes = [wish("40,-74,100")];
     const { result } = renderHook(() => useFeedStream(wishes, true, () => undefined));
