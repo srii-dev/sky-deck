@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 
 import type { Viewport } from "@/components/skydeck/map-config";
 import { POLL_MS, useAircraftFeed } from "@/hooks/use-aircraft-feed";
+import { useLostSelection } from "@/hooks/use-lost-selection";
 import { getAircraftFeed, searchAircraft } from "@/lib/adsb.functions";
 import {
   DATA_BUSY_MESSAGE,
@@ -13,6 +14,7 @@ import {
   type FeedResponse,
 } from "@/lib/aircraft";
 import { planCoverage, WIDE_NEAR_CIRCLES } from "@/lib/coverage";
+import { MISSING_KEEP_MS } from "@/lib/smooth-motion";
 
 vi.mock("@/lib/adsb.functions", () => ({
   getAircraftFeed: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock("@/lib/adsb.functions", () => ({
 type FeedArgs = { data: { lat: number; lon: number; radiusNm: number } };
 const feed = getAircraftFeed as unknown as Mock<(a: FeedArgs) => Promise<FeedResponse>>;
 const search = searchAircraft as unknown as Mock<
-  (a: { data: { q: string } }) => Promise<{ aircraft: Aircraft[] }>
+  (a: { data: { q: string } }) => Promise<{ aircraft: Aircraft[]; busy?: boolean; error?: string }>
 >;
 
 function plane(hex: string, over: Partial<Aircraft> = {}): Aircraft {
@@ -562,5 +564,92 @@ describe("useAircraftFeed selected aircraft", () => {
     expect(result.current.aircraft[0]!.reportedSquawk).toBe("7700");
     await tick(POLL_MS + 10);
     expect(result.current.aircraft[0]!.squawk).toBe("7700");
+  });
+});
+
+describe("useLostSelection", () => {
+  const HEX = "eee555";
+  const lost = vi.fn<(name: string) => void>();
+
+  /** The feed and the lost check wired as on the map page. */
+  function mount(hex: string | null = HEX) {
+    lost.mockReset();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return renderHook(
+      (p: { hex: string | null; paused?: boolean }) => {
+        const { aircraft } = useAircraftFeed(single(), p.hex);
+        const selected = aircraft.find((a) => a.hex === p.hex) ?? null;
+        useLostSelection(p.hex, selected, !!p.paused, lost);
+      },
+      {
+        initialProps: { hex } as { hex: string | null; paused?: boolean },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+  }
+  const polls = async (n: number) => {
+    for (let i = 0; i < n; i++) await tick(POLL_MS + 10);
+  };
+
+  it("gives up an aircraft from a link at the first finished lookup that finds nothing", async () => {
+    feed.mockImplementation(async () => ok([plane("aaa111")]));
+    search.mockResolvedValue({ aircraft: [] });
+    mount();
+    await tick(0);
+    await tick(0);
+    expect(lost.mock.calls).toEqual([["Aircraft EEE555"]]);
+  });
+
+  it("does not take a failed, refused or partly answered lookup for a missing aircraft", async () => {
+    feed.mockImplementation(async () => ok([plane("aaa111")]));
+    mount();
+    search.mockRejectedValue(new Error("offline"));
+    await polls(3);
+    search.mockResolvedValue({ aircraft: [], busy: true, error: "Too many searches." });
+    await polls(3);
+    search.mockResolvedValue({ aircraft: [], busy: true });
+    await polls(20);
+    expect(search.mock.calls.length).toBeGreaterThan(20);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("keeps an aircraft that drops out and comes back, and gives it up when it stays away", async () => {
+    let there = true;
+    feed.mockImplementation(async () =>
+      ok([plane("aaa111"), ...(there ? [plane(HEX, { callsign: "SKD555" })] : [])]),
+    );
+    search.mockResolvedValue({ aircraft: [] });
+    mount();
+    await polls(2);
+    const most = Math.floor(MISSING_KEEP_MS / POLL_MS) - 1;
+    // Twice in a row: the time away starts again each time the aircraft was back.
+    for (let round = 0; round < 2; round++) {
+      there = false;
+      await polls(most);
+      there = true;
+      await polls(2);
+    }
+    expect(search).toHaveBeenCalled();
+    expect(lost).not.toHaveBeenCalled();
+    there = false;
+    await polls(most + 4);
+    expect(lost).toHaveBeenCalledWith("SKD555");
+  });
+
+  it("waits during a replay, and ignores an answer from an earlier selection", async () => {
+    feed.mockImplementation(async () => ok([plane("aaa111")]));
+    search.mockResolvedValue({ aircraft: [] });
+    const { rerender } = mount();
+    rerender({ hex: HEX, paused: true });
+    await polls(2);
+    expect(lost).not.toHaveBeenCalled();
+    rerender({ hex: null });
+    await tick(1000);
+    search.mockReturnValue(new Promise(() => undefined));
+    rerender({ hex: HEX });
+    await polls(1);
+    expect(lost).not.toHaveBeenCalled();
   });
 });

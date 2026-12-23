@@ -170,14 +170,15 @@ export default function FlightMap(props: FlightMapProps) {
 
   // Day and night: drawn now and refreshed every minute while it is on (the line moves a quarter degree a minute).
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !styleReadyRef.current) return;
-    applyNight(map, !!props.nightShade, new Date(), terrainBeforeId(map));
-    if (!props.nightShade) return;
-    const id = window.setInterval(() => {
-      const m = mapRef.current;
-      if (m && styleReadyRef.current) applyNight(m, true, new Date(), terrainBeforeId(m));
-    }, 60_000);
+    const on = !!props.nightShade;
+    const draw = () => {
+      const map = mapRef.current;
+      if (map && styleReadyRef.current) applyNight(map, on, new Date(), terrainBeforeId(map));
+    };
+    draw();
+    if (!on) return;
+    // Started even while the style still loads (saved as on): style.load draws the first one, this keeps it moving.
+    const id = window.setInterval(draw, 60_000);
     return () => window.clearInterval(id);
   }, [props.nightShade]);
 
