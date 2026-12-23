@@ -3,7 +3,6 @@ import { useFlag } from "@/hooks/use-flag";
 import {
   Bookmark,
   Layers,
-  Link2,
   Loader2,
   LocateFixed,
   Maximize,
@@ -25,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { locate } from "@/lib/geolocate";
 import { addView, loadViews, removeView, storeViews, type SavedView } from "@/lib/saved-views";
 import { cn } from "@/lib/utils";
+import { ShareMenu } from "./ShareMenu";
 import type { Viewport } from "./map-config";
 
 export interface WeatherControls {
@@ -82,6 +82,8 @@ interface Props {
   onFly: (lat: number, lon: number, zoom?: number) => void;
   /** The address that reopens the current view. */
   getShareUrl: () => string;
+  /** A picture of the map as it is now (Phase 24e). */
+  makeImage: () => Promise<File>;
   layers: LayerControls;
   ruler: RulerControls;
   /** Called with the user's position after My location succeeds (used for nearby airports). */
@@ -127,11 +129,12 @@ function LayerRow({
   );
 }
 
-/** Small vertical column of map tools: share link, my location, layers, ruler, saved views, fullscreen, settings. */
+/** Small vertical column of map tools: share, my location, layers, ruler, saved views, fullscreen, settings. */
 export function MapTools({
   view,
   onFly,
   getShareUrl,
+  makeImage,
   layers,
   ruler,
   onLocated,
@@ -188,17 +191,6 @@ export function MapTools({
     }
   };
 
-  const copyLink = async () => {
-    const url = getShareUrl();
-    try {
-      await navigator.clipboard.writeText(url);
-      toast("Link copied");
-    } catch {
-      // Clipboard blocked (insecure page or permissions): show the link so it can be copied by hand.
-      toast(url, { duration: 15_000 });
-    }
-  };
-
   const goToMe = async () => {
     setLocating(true);
     try {
@@ -251,16 +243,7 @@ export function MapTools({
             : "max-h-[calc(100dvh-var(--hud-h,76px)-84px)]",
         )}
       >
-        <Button
-          variant="panel"
-          size="icon"
-          className={btn}
-          aria-label="Copy link to this view"
-          title="Copy link to this view"
-          onClick={() => void copyLink()}
-        >
-          <Link2 />
-        </Button>
+        <ShareMenu className={btn} getShareUrl={getShareUrl} makeImage={makeImage} />
         <Button
           variant="panel"
           size="icon"

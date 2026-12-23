@@ -446,6 +446,70 @@ test("alert rules: plain English and the form both make rules that fit the stub 
   await expect(yours.getByRole("listitem").nth(1)).toContainText("1 matching now");
 });
 
+test("share menu: a picture of the map with a footer is saved", async ({ page }) => {
+  await openMap(page);
+  await pick(page, "SKD101", "SKD101");
+  await page.getByRole("button", { name: "Share this view" }).click();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save picture" }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/^skydeck-skd101-\d{8}T\d{4}Z\.png$/);
+  const png = await readFile(await file.path());
+  // Width and height from the PNG header: the map's width, and taller than the map by the footer.
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  expect(png.readUInt32BE(16)).toBe(1280);
+  expect(png.readUInt32BE(20)).toBeGreaterThan(800);
+  // The map really is in it: a blank capture compresses to far less.
+  const colours = await page.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d")!;
+    c.drawImage(img, 0, 0);
+    const d = c.getImageData(0, 0, img.width, 800).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < d.length; i += 4) seen.add((d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!);
+    return seen.size;
+  }, png.toString("base64"));
+  expect(colours).toBeGreaterThan(20);
+});
+
+test("alert rules: planes over my home makes a rule from the device's location", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 40.123456, longitude: -73.987654 });
+  await openMap(page);
+  await page.getByRole("button", { name: "Watchlist", exact: true }).click();
+  await page.getByRole("button", { name: /^Alert rules/ }).click();
+  const rules = page.getByRole("dialog", { name: "Alert rules" });
+  const home = rules.getByRole("region", { name: "Planes over my home" });
+  await home.getByRole("radio", { name: "5 nm" }).click();
+  await home.getByRole("button", { name: "Use my location" }).click();
+  await expect(rules.getByRole("region", { name: "Rule conditions" })).toContainText(
+    "About to pass within 5 nm of my home (next 5 min)",
+  );
+  await rules.getByRole("button", { name: "Create rule" }).click();
+  await expect(rules.getByRole("region", { name: "Your rules" })).toContainText(
+    "about to pass within 5 nm of my home",
+  );
+  // About 100 m is all the rule keeps of the location.
+  const area = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("skydeck:alert-rules") ?? "[]")[0].conditions.area,
+  );
+  expect([area.lat, area.lon]).toEqual([40.123, -73.988]);
+});
+
+test("quiet hours: the switch shows the times and both are remembered", async ({ page }) => {
+  await openMap(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("switch", { name: /Hold messages back at night/ }).click();
+  await settings.getByLabel("From").fill("21:30");
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("skydeck:quiet-hours")))
+    .toBe(JSON.stringify({ on: true, from: 1290, to: 420 }));
+});
+
 /** Must match SUPABASE_URL in playwright.config.ts. */
 const SUPABASE = "https://stub.supabase.test";
 const PUSH_ENDPOINT = "https://fcm.googleapis.com/fcm/send/e2e-browser";

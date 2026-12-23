@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { buildLocalExport, localExportFilename } from "@/lib/data-export";
@@ -19,6 +20,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { useFlag } from "@/hooks/use-flag";
 import { COLOR_MODE_LABELS, COLOR_MODES, type ColorMode } from "@/lib/airline-colors";
 import { NOTIFY_KINDS, type NotifyPrefs } from "@/lib/notify-prefs";
+import { minuteToTime, timeToMinute, type QuietHours } from "@/lib/quiet-hours";
 import { THEME_LABELS, THEME_PREFS, type ThemePref } from "@/lib/theme";
 import { UNIT_LABELS, type UnitSystem } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -56,6 +58,9 @@ export interface SettingsProps {
   /** Which in-app messages may be shown (Phase 22i). */
   notify: NotifyPrefs;
   onNotify: (key: keyof NotifyPrefs, value: boolean) => void;
+  /** The daily window in which alert messages wait (Phase 24m). */
+  quiet: QuietHours;
+  onQuiet: (patch: Partial<QuietHours>) => void;
   onOpenShortcuts: () => void;
   onOpenCredits: () => void;
   onOpenAccount: () => void;
@@ -206,8 +211,45 @@ export function SettingsDialog(p: SettingsProps) {
             />
           ))}
           <p className="text-xs text-muted-foreground">
-            These are messages inside the page only; SkyDeck sends nothing when the page is closed.
-            The alerts switch in the Watchlist turns the first three off at once.
+            These are messages inside the page only. Alerts while SkyDeck is closed are a separate
+            switch under Watchlist, Alert rules. The alerts switch in the Watchlist turns the first
+            three off at once.
+          </p>
+        </Section>
+
+        <Section title="Quiet hours">
+          <SwitchRow
+            label="Hold messages back at night"
+            hint="An emergency squawk of something you watch is still shown while the page is open."
+            checked={p.quiet.on}
+            onChange={(on) => p.onQuiet({ on })}
+          />
+          {p.quiet.on && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              {(["from", "to"] as const).map((end) => (
+                <label key={end} className="flex items-center gap-2">
+                  {end === "from" ? "From" : "Until"}
+                  <Input
+                    type="time"
+                    value={minuteToTime(p.quiet[end])}
+                    onChange={(e) => {
+                      const minute = timeToMinute(e.target.value);
+                      if (minute !== null) p.onQuiet({ [end]: minute });
+                    }}
+                    className="h-10 w-32"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+          {p.quiet.on && p.quiet.from === p.quiet.to && (
+            <p role="alert" className="text-xs text-warning">
+              Both times are the same, so nothing is held back.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            In your local time. The page says how many messages it held back when quiet hours end.
+            Alerts while SkyDeck is closed are held back in the same hours and are not sent later.
           </p>
         </Section>
 

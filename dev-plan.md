@@ -430,7 +430,7 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24b | **Built early in Phase 24:** Settings, Aircraft colour: Altitude (default) or Airline. Each three-letter airline code gets one steady colour from a hash (plain colours, not liveries); aircraft with no airline code are grey; emergencies stay red; the trail keeps its altitude colours; the legend says so. Not tested with every airline: some neighbouring colours look alike. Airline colour schemes (generic) | Airline liveries are trademarks, so use plain colour-by-airline rather than reproductions. |
 | 24c | Flight schedules, inbound aircraft and gates (11b, 11c) | Needs a data source that fits a free quota. |
 | 24d | **Built early in Phase 24 (night shading and sunrise/sunset):** a Day and night switch in the Layers popover shades the night side of the earth (a polygon from the solar formulas, refreshed every minute) with a thin line along the day and night line, and the hint under the switch gives sunrise and sunset at the map centre in UTC. The maths is tested against published times for London, New York and Sydney (within a few minutes) and the polar cases. No twilight bands. Day and night terminator and sunrise/sunset overlay |  |
-| 24e | **Partly built:** a link to a view or a selected flight already existed (22a); an image of the map was not built. Share a view or a flight (link, image) |  |
+| 24e | **Built** (the link in 22a, the picture in Phase 24): Share this view in the map tools copies the link, or saves or shares a PNG of the map with the time, the selected aircraft and the source credits. Share a view or a flight (link, image) |  |
 | 24f | **Built early in Phase 24:** the map page with `embed=1` in its address shows only the map (clean view, no shortcuts, no alert messages) with an Open in SkyDeck link; Settings, Copy embed code for this view copies an iframe tag. Seen working in the browser as a normal page, not inside an iframe on another site; no height or width responsiveness beyond the iframe's own size. Embeddable map widget |  |
 | 24g | Native wrapper, push on phones | PWA push first. |
 | 24h | Languages other than English |  |
@@ -438,12 +438,12 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24j | Open-ended aviation chat assistant | Needs grounding and a bigger AI budget. |
 | 24k | Non-US weather, charts and airspace | The release sources are mostly US. |
 | 24l | Lightning layer from GOES GLM (if not done in 7d) |  |
-| 24m | Quiet hours and digest emails for alerts |  |
+| 24m | **Quiet hours built in Phase 24, digest emails not:** a daily window in Settings holds alert messages back in the page (emergency squawks of watched items still show) and closed-page alerts on the server; the page says how many it held back. Quiet hours and digest emails for alerts | Digest emails need an email service (an account and a secret). |
 | 24n | Airframe and airline pages | A page per registration (photos, incidents, recent flights) and per airline (fleet, routes) |  |
 | 24o | Departures and arrivals boards | Airport boards with scheduled times | Needs a schedule source (see 24c). |
 | 24p | Arrival and delay predictions | Estimated arrival time and delay trends from stored history | Needs the 30-day history (9b). |
 | 24q | **Built early in Phase 24:** the `/look-up` page: sky chart and list with direction and height for your location, an airport or coordinates; optional pointing with the phone's sensors and camera. The sensor maths is tested with made-up angles, not on a real phone; the compass error is not corrected beyond the two buttons, and the observer is taken to be at sea level. AR "planes overhead" | Point a phone at the sky to identify aircraft | Needs device sensors and careful accuracy notes. |
-| 24r | Overhead alerts | "A heavy jet will pass over your home" notifications | Needs web push (10f) and a saved location. |
+| 24r | **Built in Phase 24:** an alert rule condition for an aircraft whose present track and speed take it close to a place in the next 5 minutes, with a Planes over my home setup. Overhead alerts, "A heavy jet will pass over your home" | Straight-line estimate. Checked with invented aircraft only; closed-page delivery waits for 10f to be switched on. |
 | 24s | Statistics pages | Busiest airports, most common types, records | Needs stored history. |
 | 24t | Aircraft type encyclopedia | Type pages with specifications and photos | Needs an open source with a clear licence. |
 | 24u | Chat bot and calendar integrations | Discord or Telegram alerts, calendar feeds for watched flights |  |
