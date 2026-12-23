@@ -482,3 +482,46 @@ describe("web push limits migration", () => {
     expect(isFullError({ code: "42501", message: "row-level security" })).toBe(false);
   });
 });
+
+describe("quiet hours for closed-page alerts", () => {
+  const quiet = { from: 22 * 60, to: 7 * 60, tz: "UTC" };
+  const night = Date.UTC(2026, 0, 15, 23, 0);
+  const morning = Date.UTC(2026, 0, 16, 7, 0);
+  const quietRule = rule("u1", "r1", { kinds: ["widebody"], area: JFK, quiet });
+
+  it("travel with every copied rule while they are on", () => {
+    const r: AlertRule = {
+      id: "a",
+      name: "A",
+      enabled: true,
+      createdAt: 0,
+      conditions: { area: JFK },
+    };
+    expect(pushRuleRows([r], quiet)[0]!.conditions).toEqual({ area: JFK, quiet });
+    expect(pushRuleRows([r])[0]!.conditions).toEqual({ area: JFK });
+  });
+
+  it("send nothing at night, learn what is there, and alert again in the morning", () => {
+    const plan = planPushCheck([quietRule], [sub("u1")]);
+    expect(plan.rules[0]!.quiet).toEqual(quiet);
+    const key = plan.circles[0]!.key;
+    const feed = (...a: Aircraft[]) => new Map([[key, a]]);
+    const start = evaluatePushRules(newRuleState(), plan, feed(), night);
+    const held = evaluatePushRules(start.state, plan, feed(plane()), night + 120_000);
+    expect(held.events).toEqual([]);
+    expect(held.held).toBe(1);
+    // Still there when the night ends: known already, so no burst.
+    const after = evaluatePushRules(held.state, plan, feed(plane()), morning);
+    expect(after.events).toEqual([]);
+    // It left and came back: nobody was told about it before, so no cooldown applies.
+    const gone = evaluatePushRules(held.state, plan, feed(), morning);
+    const back = evaluatePushRules(gone.state, plan, feed(plane()), morning + 120_000);
+    expect(back.events).toHaveLength(1);
+    expect(back.held).toBe(0);
+  });
+
+  it("ignore a broken window instead of silencing the rule", () => {
+    const bad = rule("u1", "r1", { area: JFK, quiet: { from: 0, to: 1439, tz: 5 } });
+    expect(planPushCheck([bad], [sub("u1")]).rules[0]!.quiet).toBeNull();
+  });
+});

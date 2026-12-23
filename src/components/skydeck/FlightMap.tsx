@@ -10,6 +10,7 @@ import { applyNight } from "./night-layers";
 import { applyWeather, NO_WEATHER } from "./weather-layers";
 import { applyRouteAirspace, NO_ROUTE_AIRSPACE } from "./route-airspace-layers";
 import { startAnimationLoop } from "./flight-map/animation-loop";
+import { captureMap } from "./flight-map/capture";
 import { initialView, installViewportReporting, useCamera } from "./flight-map/camera";
 import { terrainBeforeId } from "./flight-map/common";
 import { updateGlideRing } from "./flight-map/glide";
@@ -113,8 +114,11 @@ export default function FlightMap(props: FlightMapProps) {
     };
     map.on("sourcedata", onSourceData);
     installRulerMouseLeave(ctx, map);
+    const captureRef = propsRef.current.captureRef;
+    if (captureRef) captureRef.current = () => captureMap(map);
 
     return () => {
+      if (captureRef) captureRef.current = null;
       stopAnimation();
       deferredScene.cancel();
       map.off("sourcedata", onSourceData);

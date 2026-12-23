@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import type { HoldMessage } from "@/hooks/use-quiet-hours";
 import type { Aircraft } from "@/lib/aircraft";
 import {
   dayKey,
@@ -18,6 +19,7 @@ import {
 export function useCollection(
   selected: Aircraft | null,
   announce = true,
+  hold?: HoldMessage,
 ): {
   collection: Collection;
   clear: () => void;
@@ -28,6 +30,8 @@ export function useCollection(
   const loaded = useRef(false);
   const announceRef = useRef(announce);
   announceRef.current = announce;
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
   const counted = useRef(new Set<string>());
 
   // This browser's saved collection, read after the first render so the server and first paint match.
@@ -53,8 +57,10 @@ export function useCollection(
     storeCollection(r.next);
     // Recorded either way; the message is only a courtesy and can be switched off in Settings.
     if (announceRef.current) {
-      for (const a of r.unlocked) toast("Achievement: " + a.name, { description: a.description });
-      for (const c of r.completed) toast("Challenge complete: " + c.title);
+      for (const a of r.unlocked)
+        if (!holdRef.current?.()) toast("Achievement: " + a.name, { description: a.description });
+      for (const c of r.completed)
+        if (!holdRef.current?.()) toast("Challenge complete: " + c.title);
     }
     // Only when a different aircraft is opened, or its type and registration arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps

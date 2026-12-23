@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import type { HoldMessage } from "@/hooks/use-quiet-hours";
 import type { Aircraft } from "@/lib/aircraft";
 import {
   addRule,
@@ -41,6 +42,8 @@ export function toRuleAircraft(a: Aircraft): RuleAircraft {
     lon: a.lon,
     altFt: a.altFt,
     onGround: a.onGround,
+    gs: a.gs,
+    track: a.track,
     squawk: a.squawk,
     military: a.military,
     seenPos: a.seenPos,
@@ -52,6 +55,8 @@ export function useAlertRules(opts: {
   /** The global alerts switch (the same one as for watched items). */
   enabled: boolean;
   onShow: (hex: string) => void;
+  /** Quiet hours: true keeps the message back. */
+  hold?: HoldMessage | undefined;
 }): AlertRulesApi {
   const { aircraft, enabled, onShow } = opts;
   const [rules, setRules] = useState<AlertRule[]>([]);
@@ -60,6 +65,8 @@ export function useAlertRules(opts: {
   const stateRef = useRef<RuleState>(newRuleState());
   const onShowRef = useRef(onShow);
   onShowRef.current = onShow;
+  const holdRef = useRef(opts.hold);
+  holdRef.current = opts.hold;
 
   const reload = useCallback(() => setRules(loadRules()), []);
   // Read this browser's rules after the first render (not during server rendering).
@@ -83,6 +90,7 @@ export function useAlertRules(opts: {
     );
     stateRef.current = r.state;
     for (const e of r.events) {
+      if (holdRef.current?.()) continue;
       const action = e.hex ? { label: "Show", onClick: () => onShowRef.current(e.hex) } : undefined;
       toast(e.title, { description: e.detail, ...(action ? { action } : {}), duration: 8000 });
     }

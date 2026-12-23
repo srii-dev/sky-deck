@@ -8,7 +8,7 @@ Saved with localStorage under these keys (the list is `STORAGE_KEYS` in `src/lib
 
 ## Alert rules (this browser only)
 
-The rules a visitor creates (conditions, a name, areas as a centre and radius) are kept in this browser's localStorage under `skydeck:alert-rules`. They are not sent anywhere or saved to an account, unless the visitor is signed in and switches on closed-page alerts: then copies of the rules that have an area go to the account (see "With an account" below). Settings, Delete my saved data removes the browser's copy.
+The rules a visitor creates (conditions, a name, areas as a centre and radius) are kept in this browser's localStorage under `skydeck:alert-rules`. They are not sent anywhere or saved to an account, unless the visitor is signed in and switches on closed-page alerts: then copies of the rules that have an area go to the account (see "With an account" below). Settings, Delete my saved data removes the browser's copy. An overhead rule set up with Use my location holds that place, rounded to about 100 m, as its area. Quiet hours (on or off, from, until) are kept under `skydeck:quiet-hours`; while closed-page alerts are on, the hours and the browser's time zone name are saved inside each copied rule.
 
 ## Tracked flight stages (this browser only)
 
@@ -36,7 +36,7 @@ In the built app a small service worker (`/sw.js`) keeps copies of the app's own
 | Recently viewed flights (airframe code, flight number, registration, type, last viewed; at most 15) | `public.recent_flights`                                             | quick access on every device            | "Clear" in the Watchlist dialog; all of it with the account                                                                        |
 | Session token                                                                                       | the visitor's browser (localStorage, key `sb-<project>-auth-token`) | stay signed in                          | removed on sign-out or account deletion                                                                                            |
 | Closed-page alert browsers (push service address and the browser's two public push keys; at most 5) | `public.push_subscriptions`                                         | send alerts while SkyDeck is closed     | switching the alerts off in that browser; signing out there (the row goes after the next refused push); all of it with the account |
-| Closed-page alert rules (rule id, name, conditions with an area; at most 20)                        | `public.push_rules`                                                 | check rules while SkyDeck is closed     | follows the browser's rules while the alerts are on; removed when the last browser switches them off; all of it with the account   |
+| Closed-page alert rules (rule id, name, conditions with an area, quiet hours; at most 20)           | `public.push_rules`                                                 | check rules while SkyDeck is closed     | follows the browser's rules while the alerts are on; removed when the last browser switches them off; all of it with the account   |
 
 Closed-page alerts (web push, Phase 10f) are optional and need an account: only when a signed-in visitor switches them on in the Alert rules dialog are this browser's push subscription and the rules that have an area saved to the account. The push service address belongs to the browser maker's push service (Google, Mozilla, Apple); the keys let our server encrypt alerts that only that browser can read, and give no access to the device.
 
@@ -49,6 +49,8 @@ Nothing else about an account is stored yet. The same two lists are also kept in
 - **Session replay (Phase 9a):** the positions, flight numbers, registrations, types and squawk codes of the aircraft the page received over about the last 30 minutes, up to 150,000 position reports. It lives in the page's memory, is never written to disk or sent anywhere, and disappears when the page is closed or reloaded.
 
 - **Traffic statistics (Phase 24s):** the hex codes of the aircraft received since the page was opened (at most 50,000) and the largest number at once, in memory only, gone when the page is closed.
+
+- **Look up page (Phase 24q):** the exact location (from the browser or typed) stays in the page. Our server gets it rounded to 0.1 degree (about 6 nm) with the aircraft request. Motion sensor readings and the camera picture, both only after a tap, stay in the page too: the picture is shown on the screen and never recorded, stored or sent.
 
 ## On the server
 

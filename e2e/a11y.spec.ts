@@ -22,6 +22,7 @@ const TEXT_PAGES = [
   "/press",
   "/status",
   "/inspector",
+  "/look-up",
 ];
 const ALL_PAGES = [...TEXT_PAGES, "/this-page-does-not-exist", "/"];
 
@@ -197,6 +198,7 @@ for (const path of TEXT_PAGES) {
 
 const OPENERS = [
   "Filters",
+  "Share this view",
   "Map layers",
   "Saved views",
   "Watchlist",

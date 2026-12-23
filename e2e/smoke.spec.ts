@@ -14,6 +14,7 @@ const PAGES = [
   "/whats-new",
   "/press",
   "/status",
+  "/look-up",
 ];
 
 for (const path of PAGES) {
