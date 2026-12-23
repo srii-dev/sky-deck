@@ -10,6 +10,7 @@ import { ALERT_RULES_KEY } from "./alert-rules";
 import { COLLECTION_KEY } from "./collection";
 import { COLOR_MODE_KEY } from "./airline-colors";
 import { NOTIFY_KEY } from "./notify-prefs";
+import { QUIET_KEY } from "./quiet-hours";
 import { THEME_KEY } from "./theme";
 import { FLIGHT_STAGES_KEY } from "./flight-stage";
 import { RECENT_FLIGHTS_KEY, WATCHLIST_KEY } from "./watchlist";
@@ -39,6 +40,8 @@ export const STORAGE_KEYS = {
   night: "skydeck:night",
   /** Which in-app messages may be shown (Phase 22i). */
   notify: NOTIFY_KEY,
+  /** Daily window in which alert messages wait (Phase 24m). */
+  quietHours: QUIET_KEY,
   /** Aircraft colour: altitude (default) or airline. */
   colorBy: COLOR_MODE_KEY,
   /** Alerts for watched items (default on). */

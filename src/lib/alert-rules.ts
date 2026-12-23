@@ -27,6 +27,22 @@ export interface AlertArea {
   label: string;
 }
 
+/**
+ * "About to pass overhead" (Phase 24r): the aircraft's present track and speed take it within this distance of the
+ * area's centre in the next few minutes. The area itself says how far out to look.
+ */
+export interface Approach {
+  withinNm: number;
+  minutes: number;
+}
+export const DEFAULT_APPROACH: Approach = { withinNm: 2, minutes: 5 };
+export const APPROACH_NM = { min: 0.5, max: 25 } as const;
+export const APPROACH_MIN = { min: 1, max: 15 } as const;
+/** Slower than this (knots) the track says little about where an aircraft will be. */
+export const APPROACH_MIN_GS_KT = 40;
+/** Fast enough for a jet with a tail wind (nm per minute); sets how far out an overhead rule has to look. */
+const APPROACH_NM_PER_MIN = 10;
+
 export interface RuleConditions {
   /** Flight number starts with this (upper case letters and digits). */
   callsignPrefix?: string | undefined;
@@ -37,6 +53,8 @@ export interface RuleConditions {
   /** Squawk code (four digits). */
   squawk?: string | undefined;
   area?: AlertArea | undefined;
+  /** Only with an area: heading to pass close to its centre soon. */
+  approach?: Approach | undefined;
   /** Only aircraft in the air (true) or only on the ground (false). */
   airborne?: boolean | undefined;
 }
@@ -59,6 +77,9 @@ export interface RuleAircraft {
   lon: number;
   altFt: number | null;
   onGround: boolean;
+  /** Ground speed in knots and track in degrees; a rule about approaching aircraft needs both. */
+  gs?: number | null | undefined;
+  track?: number | null | undefined;
   squawk: string | null;
   military?: boolean | undefined;
   seenPos: number;
@@ -103,6 +124,32 @@ function cleanArea(v: unknown): AlertArea | undefined {
   };
 }
 
+function cleanApproach(v: unknown): Approach | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const a = v as Record<string, unknown>;
+  const within = a["withinNm"];
+  const minutes = a["minutes"];
+  if (!finite(within) || within < APPROACH_NM.min || within > APPROACH_NM.max) return undefined;
+  if (!finite(minutes) || minutes < APPROACH_MIN.min || minutes > APPROACH_MIN.max)
+    return undefined;
+  return { withinNm: Math.round(within * 10) / 10, minutes: Math.round(minutes) };
+}
+
+/** The conditions of a "planes over this place" rule: the area is wide enough to see a fast jet coming. */
+export function overheadConditions(
+  place: { lat: number; lon: number; label: string },
+  approach: Approach,
+): RuleConditions {
+  return cleanConditions({
+    area: {
+      ...place,
+      radiusNm: Math.ceil(approach.withinNm + approach.minutes * APPROACH_NM_PER_MIN),
+    },
+    approach,
+    airborne: true,
+  });
+}
+
 export function cleanConditions(raw: unknown): RuleConditions {
   if (!raw || typeof raw !== "object") return {};
   const c = raw as Record<string, unknown>;
@@ -122,6 +169,8 @@ export function cleanConditions(raw: unknown): RuleConditions {
   if (squawk) out.squawk = squawk;
   const area = cleanArea(c["area"]);
   if (area) out.area = area;
+  const approach = area ? cleanApproach(c["approach"]) : undefined;
+  if (approach) out.approach = approach;
   if (typeof c["airborne"] === "boolean") out.airborne = c["airborne"];
   return out;
 }
@@ -227,8 +276,39 @@ export function describeConditions(c: RuleConditions): string {
     parts.push("between " + fmtFt(c.altMinFt) + " and " + fmtFt(c.altMaxFt));
   } else if (c.altMaxFt !== undefined) parts.push("below " + fmtFt(c.altMaxFt));
   else if (c.altMinFt !== undefined) parts.push("above " + fmtFt(c.altMinFt));
-  if (c.area) parts.push("within " + c.area.radiusNm + " nm of " + c.area.label);
+  if (c.area && c.approach) {
+    parts.push(
+      "about to pass within " +
+        c.approach.withinNm +
+        " nm of " +
+        c.area.label +
+        " (next " +
+        c.approach.minutes +
+        " min)",
+    );
+  } else if (c.area) parts.push("within " + c.area.radiusNm + " nm of " + c.area.label);
   return parts.length ? parts.join(", ") : "no conditions";
+}
+
+/**
+ * When and how close an aircraft passes a point if it keeps its track and speed: 0 minutes when it is closest now or
+ * already moving away. Null when it is on the ground or its track or speed is missing or too slow to tell.
+ * Flat-earth maths around the point, which is good to well under 1 % at the distances a rule looks at.
+ */
+export function closestPass(
+  point: { lat: number; lon: number },
+  a: Pick<RuleAircraft, "lat" | "lon" | "onGround" | "gs" | "track">,
+): { nm: number; minutes: number } | null {
+  if (a.onGround || a.gs == null || a.track == null || a.gs < APPROACH_MIN_GS_KT) return null;
+  const rad = Math.PI / 180;
+  const dLon = ((((a.lon - point.lon) % 360) + 540) % 360) - 180;
+  const x = dLon * 60 * Math.cos(((a.lat + point.lat) / 2) * rad);
+  const y = (a.lat - point.lat) * 60;
+  const v = a.gs / 60;
+  const vx = v * Math.sin(a.track * rad);
+  const vy = v * Math.cos(a.track * rad);
+  const minutes = Math.max(0, -(x * vx + y * vy) / (v * v));
+  return { nm: Math.hypot(x + vx * minutes, y + vy * minutes), minutes };
 }
 
 /** Whether an aircraft satisfies every condition of a rule. */
@@ -251,6 +331,10 @@ export function matchesRule(c: RuleConditions, a: RuleAircraft): boolean {
     if (c.altMaxFt !== undefined && alt > c.altMaxFt) return false;
   }
   if (c.area && distanceNm(c.area, a) > c.area.radiusNm) return false;
+  if (c.area && c.approach) {
+    const pass = closestPass(c.area, a);
+    if (!pass || pass.nm > c.approach.withinNm || pass.minutes > c.approach.minutes) return false;
+  }
   return true;
 }
 
@@ -278,9 +362,15 @@ function aircraftName(a: RuleAircraft): string {
   return a.callsign ?? a.registration ?? a.hex.toUpperCase();
 }
 
-function aircraftDetail(a: RuleAircraft): string {
+function aircraftDetail(a: RuleAircraft, c: RuleConditions): string {
   const alt = a.onGround ? "on the ground" : a.altFt == null ? "" : fmtFt(Math.round(a.altFt));
-  return [a.type, alt].filter(Boolean).join(", ");
+  const pass = c.area && c.approach ? closestPass(c.area, a) : null;
+  const when = !pass
+    ? ""
+    : pass.minutes < 0.75
+      ? "passing now"
+      : "closest in about " + Math.round(pass.minutes) + " min";
+  return [a.type, alt, when].filter(Boolean).join(", ");
 }
 
 /**
@@ -321,7 +411,7 @@ export function evaluateRules(
           ruleId: rule.id,
           hex: a.hex,
           title: rule.name + ": " + aircraftName(a),
-          detail: aircraftDetail(a),
+          detail: aircraftDetail(a, rule.conditions),
         });
       }
       shown += 1;
