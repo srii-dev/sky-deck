@@ -16,6 +16,7 @@ import {
   bandLabel,
   busiestAirports,
   type CountRow,
+  MAX_SEEN,
   type TrafficRecord,
   type TrafficSession,
   trafficStats,
@@ -44,7 +45,7 @@ export function TrafficStatsDialog({ open, onOpenChange, ...rest }: Props) {
             looking at and a little around it, not the whole world.
           </DialogDescription>
         </DialogHeader>
-        {/* Mounted only while open, so nothing is counted in the background. */}
+        {/* Mounted only while open. Only the "since you opened this page" set grows in the background. */}
         {open && <Stats {...rest} onClose={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
@@ -137,7 +138,8 @@ function Stats({
           </ul>
           <h3 className="hud-label pt-2">Since you opened this page</h3>
           <p className="text-sm">
-            {n(session.seen.size)} different aircraft received
+            {n(session.seen.size)}
+            {session.seen.size >= MAX_SEEN && "+"} different aircraft received
             {session.peakAt != null && (
               <>
                 , at most {n(session.peak)} at once (at{" "}

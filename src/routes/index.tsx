@@ -3,7 +3,15 @@ import { flushSync } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChartColumn, Info, Mountain, Radio, SlidersHorizontal, Box, Telescope } from "lucide-react";
+import {
+  ChartColumn,
+  Info,
+  Mountain,
+  Radio,
+  SlidersHorizontal,
+  Box,
+  Telescope,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
