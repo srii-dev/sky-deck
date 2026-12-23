@@ -52,6 +52,71 @@ describe("keyed rate limiter", () => {
     expect(l.size()).toBeLessThanOrEqual(3);
   });
 
+  it("forgets the visitor idle longest when full, not one that is still active", () => {
+    const l = createKeyedLimiter({ max: 2, windowMs: 60_000, maxKeys: 3 });
+    l.allow("active", 0);
+    l.allow("b", 1);
+    l.allow("c", 2);
+    l.allow("active", 3);
+    l.allow("d", 4); // full: "b" goes, although "active" was seen first
+    expect(l.allow("active", 5).ok).toBe(false);
+    expect(l.size()).toBe(3);
+  });
+
+  it("forgets an expired visitor before a live one, without scanning the others", () => {
+    const l = createKeyedLimiter({ max: 2, windowMs: 1000, maxKeys: 3 });
+    l.allow("a", 0);
+    l.allow("old", 100);
+    l.allow("a", 900);
+    l.allow("c", 950);
+    const scan = vi.spyOn(Map.prototype, Symbol.iterator);
+    l.allow("d", 1200);
+    const scans = scan.mock.calls.length;
+    scan.mockRestore();
+    expect(scans).toBe(0);
+    // "a" kept its request at 900, so one more is its second and the next is refused.
+    expect(l.allow("a", 1300).ok).toBe(true);
+    expect(l.allow("a", 1301).ok).toBe(false);
+  });
+
+  it("gives every address of one IPv6 /64 the same key", () => {
+    const key = (ip: string) => visitorKey((n) => (n === "cf-connecting-ip" ? ip : undefined));
+    const home = key("2001:db8:1:2::1");
+    expect(home).toBe("2001:db8:1:2::/64");
+    for (const same of [
+      "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+      "2001:0DB8:0001:0002:0:0:0:9",
+      "2001:db8:1:2::1%eth0",
+      "[2001:db8:1:2::7]:443",
+      " 2001:db8:1:2::5 ",
+      "2001:db8:1:2::1.2.3.4",
+    ])
+      expect(key(same)).toBe(home);
+    expect(key("2001:db8:1:3::1")).not.toBe(home);
+    // Zeros hidden by "::" inside the prefix are counted.
+    expect(key("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(key("2001:db8:0:0:1::")).toBe("2001:db8:0:0::/64");
+    expect(key("::1")).toBe("0:0:0:0::/64");
+  });
+
+  it("treats an IPv4-mapped address as the IPv4 visitor, and rubbish as unknown", () => {
+    const key = (ip: string) => visitorKey((n) => (n === "x-forwarded-for" ? ip : undefined));
+    for (const same of ["::ffff:1.2.3.4", "::FFFF:102:304", "0:0:0:0:0:ffff:1.2.3.4", "1.2.3.4:80"])
+      expect(key(same)).toBe("1.2.3.4");
+    for (const bad of [
+      "",
+      "abc",
+      "1.2.3",
+      "999.1.1.1",
+      "1:2:3",
+      ":::",
+      "::1::2",
+      "::1/@evil",
+      "::g",
+    ])
+      expect(key(bad)).toBe("unknown");
+  });
+
   it("picks the visitor key from headers", () => {
     const h = (m: Record<string, string>) => (n: string) => m[n];
     expect(visitorKey(h({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9" }))).toBe(

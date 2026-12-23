@@ -42,6 +42,9 @@ const feedInput = z.object({
 const feedLimiter = createKeyedLimiter({ max: 240, windowMs: 60_000 });
 // Following a selected aircraft outside the feed searches its hex every poll (cached 5 s), so this is not 12.
 const searchLimiter = createKeyedLimiter({ max: 30, windowMs: 60_000 });
+// Only lookups that are not in the cache count. A full watchlist asks for up to 50 routes at once when the page loads;
+// the rest is headroom for clicking through many aircraft quickly.
+const routeLimiter = createKeyedLimiter({ max: 120, windowMs: 60_000 });
 const searchCache = createSearchCache<SearchResult>();
 
 export const getAircraftFeed = createServerFn({ method: "GET" })
@@ -115,6 +118,11 @@ export const getFlightRoute = createServerFn({ method: "GET" })
     if (cs.length < 3) return null;
     const hit = routeCache.get(cs);
     if (hit && Date.now() - hit.at < ROUTE_TTL_MS) return hit.value;
+    if (!routeLimiter.allow(visitorKey(getRequestHeader), Date.now()).ok) {
+      setResponseHeader("Cache-Control", "no-store");
+      // Not null: the page keeps "no route" for half an hour, while an error shows "Try again" and is asked again.
+      throw new Error("Too many route lookups. Wait a moment.");
+    }
     let value: FlightRoute | null = null;
     try {
       const json = (await getJson(
