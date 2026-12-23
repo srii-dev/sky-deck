@@ -558,6 +558,27 @@ describe("push store (Supabase REST)", () => {
     expect((calls[0]!.init!.headers as Record<string, string>)["apikey"]).toBe("svc");
   });
 
+  it("reads the rules in an order that does not change between checks, and says when an answer is cut", async () => {
+    const urls: URL[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const f = (async (url: string) => {
+      const u = new URL(url);
+      urls.push(u);
+      return Response.json(
+        u.pathname.endsWith("/push_rules")
+          ? Array.from({ length: 1000 }, (_, i) => rule("u1", "r" + i))
+          : [sub("u1")],
+      );
+    }) as typeof fetch;
+    await loadPushData({ url: "https://x.supabase.co", serviceKey: "svc" }, f);
+    // Rules saved together have the same updated_at; the primary key settles their order.
+    expect(urls[1]!.searchParams.get("order")).toBe("updated_at.asc,user_id.asc,rule_id.asc");
+    expect(warn.mock.calls).toEqual([
+      ["[push-store] push_rules: row limit reached, later rows were not read"],
+    ]);
+    warn.mockRestore();
+  });
+
   it("deletes one subscription by user and endpoint, and reports failures", async () => {
     let seen = "";
     const ok = (async (url: string) => {
