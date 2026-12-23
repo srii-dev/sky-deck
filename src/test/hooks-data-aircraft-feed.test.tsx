@@ -233,6 +233,59 @@ describe("useAircraftFeed polling cadence", () => {
     expect(feed).toHaveBeenCalledTimes(2);
   });
 
+  /** What the browser does when the visitor leaves the tab or comes back. */
+  const setHidden = (h: boolean) => {
+    hidden = h;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+
+  it("refreshes at once when a tab that was hidden for a while comes back", async () => {
+    feed.mockImplementation(async () => (record(), ok([plane("aaa111")])));
+    setup({ vp: single() });
+    await tick(0);
+    setHidden(true);
+    // Two seconds after the loop's last look, so its own timer is still five seconds away.
+    await tick(10 * POLL_MS + 2000);
+    expect(calls).toHaveLength(1);
+    setHidden(false);
+    await tick(0);
+    expectGaps([10 * POLL_MS + 2000]);
+    // The normal pace starts again from there.
+    await tick(POLL_MS + 10);
+    expectGaps([10 * POLL_MS + 2000, POLL_MS]);
+  });
+
+  it("keeps the normal pace when the visitor flips between tabs quickly", async () => {
+    feed.mockImplementation(async () => (record(), ok([plane("aaa111")])));
+    setup({ vp: single() });
+    await tick(0);
+    for (let i = 0; i < 10; i++) {
+      setHidden(true);
+      await tick(200);
+      setHidden(false);
+      await tick(200);
+    }
+    expect(calls).toHaveLength(1);
+    await tick(POLL_MS - 4000 + 10);
+    expectGaps([POLL_MS]);
+  });
+
+  it("does not let a tab that comes back cut a backoff short", async () => {
+    feed.mockImplementation(async () => {
+      record();
+      throw new Error("down");
+    });
+    setup({ vp: single() });
+    await tick(0);
+    setHidden(true);
+    await tick(10_000);
+    setHidden(false);
+    await tick(0);
+    expect(calls).toHaveLength(1);
+    await tick(4100);
+    expectGaps([14_000]);
+  });
+
   it("stops polling once unmounted", async () => {
     feed.mockImplementation(async () => ok([plane("aaa111")]));
     const { unmount } = setup({ vp: single() });
@@ -449,6 +502,57 @@ describe("useAircraftFeed selected aircraft", () => {
     await tick(POLL_MS + 10);
     expect(result.current.trail.map((p) => p.lat)).toEqual([40, 40.1]);
   });
+
+  /** Two aircraft that move with every poll. */
+  const moving = () => {
+    let n = 0;
+    feed.mockImplementation(async () => {
+      const lat = 40 + n++ / 100;
+      return ok([plane("aaa111", { lat }), plane("bbb222", { lat })]);
+    });
+  };
+  /** One step per poll, so that React renders each of them. */
+  const polls = async (n: number) => {
+    for (let i = 0; i < n; i++) await tick(POLL_MS);
+  };
+
+  it("shows a useful trail straight away after a click, from fewer points than the selected one", async () => {
+    moving();
+    const { result, rerender } = setup({ vp: single(), hex: "aaa111" });
+    await tick(0);
+    await polls(86);
+    const full = result.current.trail;
+    expect(full.length).toBeGreaterThan(80);
+
+    rerender({ vp: single(), hex: "bbb222" });
+    const thin = result.current.trail;
+    // The same ten minutes, start and newest position included, with a point every 14 s instead of every 7 s.
+    expect(thin[0]).toEqual(full[0]);
+    expect(thin[thin.length - 1]).toEqual(full[full.length - 1]);
+    expect(thin.length).toBeGreaterThan(35);
+    expect(thin.length).toBeLessThanOrEqual(Math.ceil(full.length / 2) + 1);
+    const steps = thin.slice(1).map((p, i) => p.t - thin[i]!.t);
+    expect(Math.max(...steps)).toBeLessThan(15_000);
+
+    // From the click on every position is kept, and the first aircraft still has the detail it had.
+    await polls(5);
+    expect(result.current.trail.length).toBe(thin.length + 5);
+    rerender({ vp: single(), hex: "aaa111" });
+    expect(result.current.trail.length).toBeGreaterThan(full.length);
+  });
+
+  it("caps the trail of an aircraft that is not selected, and does not cut one that was", async () => {
+    moving();
+    const { result, rerender } = setup({ vp: single(), hex: "aaa111" });
+    await tick(0);
+    await polls(610);
+    expect(result.current.trail).toHaveLength(600);
+    rerender({ vp: single(), hex: "bbb222" });
+    expect(result.current.trail).toHaveLength(240);
+    await polls(40);
+    rerender({ vp: single(), hex: "aaa111" });
+    expect(result.current.trail).toHaveLength(600);
+  }, 60_000);
 
   it("withholds an emergency squawk until a second poll confirms it", async () => {
     feed.mockImplementation(async () => ok([plane("aaa111", { squawk: "7700" })]));
