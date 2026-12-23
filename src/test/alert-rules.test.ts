@@ -268,6 +268,44 @@ describe("plain-English rules", () => {
     expect(parseRuleText("small planes near JFK", resolve).conditions.kinds).toEqual(["light"]);
   });
 
+  it("does not take the word after 'flight' or 'callsign' as a callsign when it is part of the rule", () => {
+    const cond = (text: string) => parseRuleText(text, resolve).conditions;
+    const jfk = { lat: 40.6413, lon: -73.7781, label: "JFK" };
+    expect(cond("any flight below 5000 ft")).toEqual({ altMaxFt: 5000 });
+    expect(cond("flight above 30000 ft within 40 nm of JFK")).toEqual({
+      altMinFt: 30000,
+      area: { ...jfk, radiusNm: 40 },
+    });
+    expect(cond("airborne flight over JFK")).toEqual({
+      airborne: true,
+      area: { ...jfk, radiusNm: 25 },
+    });
+    expect(cond("callsign below 5000 ft")).toEqual({ altMaxFt: 5000 });
+    expect(cond("flight squawk 7700")).toEqual({ squawk: "7700" });
+    expect(cond("flight low over JFK")).toEqual({ area: { ...jfk, radiusNm: 25 } });
+    const ual = parseRuleText("UAL flight under 10000", resolve);
+    expect(ual.conditions).toEqual({ altMaxFt: 10000 });
+    expect(ual.ignored).toEqual(["ual"]);
+    // Ordinary words and bare numbers are listed as not understood.
+    expect(parseRuleText("military flight landing", resolve).ignored).toEqual(["landing"]);
+    expect(parseRuleText("military flight 5 miles away", resolve).ignored).toEqual(["5", "away"]);
+  });
+
+  it("still takes a real callsign after 'flight' or 'callsign'", () => {
+    for (const [text, prefix] of [
+      ["flight UAL below 5000 ft", "UAL"],
+      ["flight BA", "BA"],
+      ["flight number DLH", "DLH"],
+      ["any flight BAW123.", "BAW123"],
+      ["callsign RCH", "RCH"],
+      ["callsign DUKE", "DUKE"],
+      ["callsign is RCH", "RCH"],
+      ["callsign prefix RCH", "RCH"],
+    ] as const) {
+      expect(parseRuleText(text, resolve).conditions.callsignPrefix, text).toBe(prefix);
+    }
+  });
+
   it("understands altitude ranges and units", () => {
     expect(parseRuleText("between 1k and 3k", resolve).conditions).toMatchObject({
       altMinFt: 1000,

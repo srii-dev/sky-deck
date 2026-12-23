@@ -353,11 +353,19 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
       // "callsign starting with UAL": skip the filler words.
       while (
         j < tokens.length &&
-        ["starting", "starts", "begins", "beginning", "with", "number"].includes(tokens[j] ?? "")
+        ["starting", "starts", "begins", "beginning", "with", "number", "prefix", "is"].includes(
+          tokens[j] ?? "",
+        )
       )
         j++;
-      const v = (tokens[j] ?? "").toUpperCase();
-      if (v.length >= 1 && v.length <= 8 && isAlnum(v) && !STOP.has(v.toLowerCase())) {
+      const word = tokens[j] ?? "";
+      const v = word.toUpperCase();
+      // "flight" is also an ordinary noun ("any flight landing at JFK", "a flight 5 miles away"), so after it only
+      // an airline code (up to three letters) or letters with a number count. "callsign" takes any other word.
+      const looksRight =
+        t === "callsign" ||
+        (parseAltitudeFt(word) === null && (word.length <= 3 || /\d/.test(word)));
+      if (v.length >= 1 && v.length <= 8 && isAlnum(v) && looksRight && !isRuleWord(word)) {
         c.callsignPrefix = v;
         understood.push("flight " + v + "…");
         for (let k = i; k <= j; k++) mark(k);
@@ -540,6 +548,45 @@ const CONDITION_STARTS = new Set([
 
 function isConditionStart(t: string): boolean {
   return CONDITION_STARTS.has(t) || KIND_WORDS[t] !== undefined;
+}
+
+/** Words with their own meaning in a rule, and small words, that can follow "flight" but are never a callsign. */
+const NOT_A_CALLSIGN = new Set([
+  "lower",
+  "higher",
+  "low",
+  "high",
+  "mil",
+  "government",
+  "gov",
+  "business",
+  "private",
+  "light",
+  "small",
+  "general",
+  "cessna",
+  "airliner",
+  "airliners",
+  "emergency",
+  "mayday",
+  "hijack",
+  "hijacking",
+  "flying",
+  "parked",
+  "contains",
+  "like",
+  "by",
+  "off",
+  "out",
+  "via",
+  "not",
+  "no",
+  "it",
+  "has",
+]);
+
+function isRuleWord(t: string): boolean {
+  return STOP.has(t) || isConditionStart(t) || NOT_A_CALLSIGN.has(t);
 }
 
 function isPlaceStart(tokens: string[], i: number, resolve: PlaceResolver): boolean {
