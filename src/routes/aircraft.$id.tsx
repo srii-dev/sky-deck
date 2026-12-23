@@ -91,7 +91,9 @@ function AircraftPage() {
       if (!aircraft && (res.busy || res.error)) throw new Error("busy");
       return aircraft;
     },
-    refetchInterval: (query) => (query.state.data ? REFRESH_MS : REFRESH_ABSENT_MS),
+    // Slower too after a busy or failed answer, so the page does not keep hitting the same limit.
+    refetchInterval: (query) =>
+      query.state.data && query.state.status !== "error" ? REFRESH_MS : REFRESH_ABSENT_MS,
     retry: false,
   });
   const live = q.data ?? null;
