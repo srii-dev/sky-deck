@@ -49,6 +49,12 @@ describe("emergency squawks", () => {
     expect(["7500", "7600", "7700"].every(isEmergency)).toBe(true);
     expect(isEmergency("1200")).toBe(false);
   });
+  it("does not match words that every object has as a key", () => {
+    for (const word of ["constructor", "toString", "__proto__"]) {
+      expect(isEmergency(word), word).toBe(false);
+      expect(squawkMeaning(word), word).toBeNull();
+    }
+  });
   it("emergency-only filter hides normal traffic", () => {
     const f = { ...DEFAULT_FILTERS, emergencyOnly: true };
     expect(passesFilters(base, f)).toBe(false);

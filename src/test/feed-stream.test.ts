@@ -264,6 +264,60 @@ describe("FeedStreamHub", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("does not hand a visitor the copy left over from long before, and loads all its tiles at once", async () => {
+    const load = vi.fn(async () => answer([plane("old111")]));
+    const t = setup(load);
+    const tiles = [tile("40,-74,100"), tile("41,-74,100", true)];
+    const first = collect(t.hub.open(tiles)!);
+    await t.hub.tick();
+    await flush();
+    await first.cancel();
+    await flush();
+
+    // Nobody watches, so no tick runs to forget the tiles.
+    t.advance(60 * 60_000);
+    load.mockResolvedValue(answer([plane("new222")]));
+    const next = collect(t.hub.open(tiles)!);
+    await flush();
+    expect(next.tiles()).toEqual([]);
+    expect(t.scheduled[t.scheduled.length - 1]).toBe(0);
+    await t.hub.tick();
+    await flush();
+    // The prefetch tile does not wait for its third tick either.
+    expect(load).toHaveBeenCalledTimes(4);
+    expect(next.tiles()).toHaveLength(2);
+    for (const msg of next.tiles()) {
+      expect(msg["f"]).toBe(1);
+      expect((msg["n"] as unknown[][]).map((r) => r[0])).toEqual(["new222"]);
+    }
+    await next.cancel();
+  });
+
+  it("gives a stream opened in a long outage no old copy, and everyone a full one after it", async () => {
+    const load = vi.fn(async () => answer([plane("aaa111")]));
+    const t = setup(load);
+    const a = collect(t.hub.open([tile("40,-74,100")])!);
+    await t.hub.tick();
+    load.mockResolvedValue(answer([], { error: "down" }));
+    for (let i = 0; i < 10; i++) {
+      t.advance(TICK_MS);
+      await t.hub.tick();
+    }
+    const b = collect(t.hub.open([tile("40,-74,100")])!);
+    await flush();
+    expect(b.tiles()).toEqual([]);
+    load.mockResolvedValue(answer([plane("bbb222")]));
+    t.advance(TICK_MS);
+    await t.hub.tick();
+    await flush();
+    for (const c of [a, b]) {
+      const last = c.tiles()[c.tiles().length - 1]!;
+      expect(last["f"]).toBe(1);
+      expect((last["n"] as unknown[][]).map((r) => r[0])).toEqual(["bbb222"]);
+    }
+    await Promise.all([a.cancel(), b.cancel()]);
+  });
+
   it("closes a stream that outlives its time limit so the browser reconnects with a fresh copy", async () => {
     const t = setup(async () => answer([plane("aaa111")]));
     const c = collect(t.hub.open([tile("40,-74,100")])!);

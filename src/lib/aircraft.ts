@@ -83,11 +83,13 @@ const COMMON_SQUAWKS: Record<string, string> = {
 /** What a squawk code stands for: the emergency codes and a few common ones, else null. */
 export function squawkMeaning(squawk: string | null | undefined): string | null {
   if (!squawk) return null;
-  return EMERGENCY_SQUAWKS[squawk] ?? COMMON_SQUAWKS[squawk] ?? null;
+  if (isEmergency(squawk)) return EMERGENCY_SQUAWKS[squawk] ?? null;
+  return Object.hasOwn(COMMON_SQUAWKS, squawk) ? (COMMON_SQUAWKS[squawk] ?? null) : null;
 }
 
 export function isEmergency(squawk: string | null | undefined): boolean {
-  return !!squawk && squawk in EMERGENCY_SQUAWKS;
+  // Own keys only: "in" would also match words every object has, such as "constructor".
+  return !!squawk && Object.hasOwn(EMERGENCY_SQUAWKS, squawk);
 }
 
 /** Same emergency code must be counted this many times before it alerts. */

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createECDH } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Aircraft } from "@/lib/aircraft";
 import { isPushEligible, newRuleState, RULE_COOLDOWN_MS, type AlertRule } from "@/lib/alert-rules";
@@ -9,6 +9,8 @@ import {
   circleFor,
   evaluatePushRules,
   MAX_PUSH_CIRCLES,
+  MAX_PUSH_FEED_AGE_MS,
+  MAX_PUSH_PARALLEL,
   MAX_PUSH_PER_USER,
   MAX_PUSH_SENDS,
   MAX_PUSH_SENDS_PER_USER,
@@ -347,7 +349,74 @@ describe("one check", () => {
     const many = Array.from({ length: 5 }, (_, i) => plane({ hex: "abc12" + i }));
     const capped = deps({ loadData: manyBrowsers, aircraft: many });
     await runPushCheck(learned.state, capped.d);
-    expect(capped.sent).toHaveLength(MAX_PUSH_SENDS_PER_USER);
+    // One message each fits the cap for 5 browsers: every browser gets it, with the other three events (two aircraft
+    // and the rule's own "2 more aircraft" line) as a count.
+    expect(new Set(capped.sent.map((s) => s.endpoint)).size).toBe(5);
+    expect(capped.sent).toHaveLength(5);
+    expect(capped.sent.length).toBeLessThanOrEqual(MAX_PUSH_SENDS_PER_USER);
+    for (const s of capped.sent) expect(s.message.body).toMatch(/And 3 more alerts\.$/);
+  });
+
+  /** One user with this many browsers, and three new aircraft after a first check that only learned. */
+  async function threeAlerts(browsers: number, send?: PushCheckDeps["send"]) {
+    const subs = Array.from({ length: browsers }, (_, i) => sub("u1", i + 1));
+    const loadData = async () => ({ subs, rules: [rule("u1", "r1")] });
+    const learned = await runPushCheck(newRuleState(), deps({ loadData }).d);
+    const aircraft = [1, 2, 3].map((n) => plane({ hex: "abc12" + n, callsign: "UAL" + n }));
+    const got = new Map<string, string[]>();
+    const run = deps({
+      loadData,
+      aircraft,
+      send: async (s, m) => {
+        const status = (await send?.(s, m)) ?? 201;
+        const id = s.endpoint.split("/").at(-1)!;
+        if (status === 201) got.set(id, [...(got.get(id) ?? []), m.title + " " + m.body]);
+        return status;
+      },
+    });
+    const { report } = await runPushCheck(learned.state, run.d);
+    return { report, got, deleted: run.deleted };
+  }
+
+  it("tells every browser about every alert when messages times browsers is over the user's cap", async () => {
+    const { report, got } = await threeAlerts(3);
+    expect(report).toMatchObject({ events: 3, sent: 6, retried: 0 });
+    expect([...got.keys()].sort()).toEqual(["1", "2", "3"]);
+    for (const messages of got.values()) {
+      expect(messages).toHaveLength(2);
+      expect(messages[0]).toContain("UAL1");
+      expect(messages[1]).toMatch(/UAL2 .*And 1 more alert\.$/);
+    }
+  });
+
+  it.each([400, 401, 403, 413])(
+    "still reaches a live browser behind two that refuse with %i, once each and without deleting them",
+    async (status) => {
+      const { report, got, deleted } = await threeAlerts(3, async (s) =>
+        s.endpoint.endsWith("/3") ? 201 : status,
+      );
+      expect(report).toMatchObject({ sent: 2, failed: 2, removed: 0, retried: 0 });
+      expect(got.get("3")).toHaveLength(2);
+      expect(deleted).toEqual([]);
+    },
+  );
+
+  it("sends a user all of their messages or keeps them all for the next check", async () => {
+    // 3 messages for each of 7 users is 21 sends, one over the limit.
+    const users = Array.from({ length: 7 }, (_, i) => "u" + i);
+    const loadData = async () => ({
+      subs: users.map((u) => sub(u)),
+      rules: users.map((u) => rule(u, "r1")),
+    });
+    const learned = await runPushCheck(newRuleState(), deps({ loadData }).d);
+    const aircraft = [1, 2, 3].map((n) => plane({ hex: "abc12" + n }));
+    const busy = deps({ loadData, aircraft });
+    const r = await runPushCheck(learned.state, busy.d);
+    expect(busy.sent).toHaveLength(18);
+    expect(r.report.retried).toBe(3);
+    const next = deps({ loadData, aircraft });
+    await runPushCheck(r.state, next.d);
+    expect(next.sent.map((s) => s.endpoint.split("/").at(-2))).toEqual(["u6", "u6", "u6"]);
   });
 
   it("never sends more than the per-check limit", async () => {
@@ -368,6 +437,55 @@ describe("one check", () => {
     expect(next.sent).toHaveLength(30 - MAX_PUSH_SENDS);
   });
 
+  it("sends side by side, a few at a time, so a hanging push service cannot hold the check for minutes", async () => {
+    const users = Array.from({ length: 25 }, (_, i) => "u" + i);
+    const loadData = async () => ({
+      subs: users.map((u) => sub(u)),
+      rules: users.map((u) => rule(u, "r1")),
+    });
+    const first = await runPushCheck(newRuleState(), deps({ loadData }).d);
+    vi.useFakeTimers();
+    try {
+      let open = 0;
+      let most = 0;
+      let sends = 0;
+      const hang = deps({
+        loadData,
+        aircraft: [plane()],
+        send: async () => {
+          sends += 1;
+          most = Math.max(most, ++open);
+          await new Promise((r) => setTimeout(r, 10_000));
+          open -= 1;
+          throw new Error("timeout");
+        },
+      });
+      const started = Date.now();
+      const done = runPushCheck(first.state, hang.d).then((r) => ({ r, ms: Date.now() - started }));
+      await vi.runAllTimersAsync();
+      const { r, ms } = await done;
+      expect(sends).toBe(MAX_PUSH_SENDS);
+      expect(most).toBe(MAX_PUSH_PARALLEL);
+      expect(ms).toBe(Math.ceil(MAX_PUSH_SENDS / MAX_PUSH_PARALLEL) * 10_000);
+      expect(r.report).toMatchObject({ sent: 0, failed: MAX_PUSH_SENDS, retried: 25 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts deletes in the same limit while sending side by side", async () => {
+    const users = Array.from({ length: 15 }, (_, i) => "u" + i);
+    const loadData = async () => ({
+      subs: users.map((u) => sub(u)),
+      rules: users.map((u) => rule(u, "r1")),
+    });
+    const first = await runPushCheck(newRuleState(), deps({ loadData }).d);
+    const gone = deps({ loadData, aircraft: [plane()], send: async () => 410 });
+    const r = await runPushCheck(first.state, gone.d);
+    expect(r.report).toMatchObject({ failed: 15, removed: MAX_PUSH_SENDS - 15 });
+    expect(gone.deleted).toHaveLength(MAX_PUSH_SENDS - 15);
+  });
+
   it("does nothing without rules, and treats a failed feed as not loaded", async () => {
     const empty = await runPushCheck(
       newRuleState(),
@@ -379,6 +497,40 @@ describe("one check", () => {
       deps({ loadFeed: async () => ({ aircraft: [], error: "busy" }) }).d,
     );
     expect(failed.report.circlesFailed).toBe(1);
+  });
+
+  it("keeps the earlier matches when the feed only has an old copy, so nothing alerts again", async () => {
+    // As the shared feed answers between paced refreshes: no error, the copy's age added to every `seenPos`.
+    const copy = (ageMs: number) =>
+      deps({
+        loadFeed: async () => ({ aircraft: [plane({ seenPos: 1 + ageMs / 1000 })], ageMs }),
+      });
+    let state = (await runPushCheck(newRuleState(), deps({ aircraft: [plane()] }).d)).state;
+    for (const ageMs of [MAX_PUSH_FEED_AGE_MS + 1, 29_500, 40 * 60_000]) {
+      const old = await runPushCheck(state, copy(ageMs).d);
+      expect(old.report).toMatchObject({ circlesFailed: 1, events: 0 });
+      state = old.state;
+    }
+    const fresh = deps({ aircraft: [plane(), plane({ hex: "def456", callsign: "BAW1" })] });
+    const r = await runPushCheck(state, fresh.d);
+    // Only the aircraft that came since the last usable answer, not the one that was there all along.
+    expect(r.report.events).toBe(1);
+    expect(fresh.sent[0]!.message.url).toContain("hex=def456");
+  });
+
+  it("only learns when a circle's first usable answer comes after old copies", async () => {
+    const old = deps({ loadFeed: async () => ({ aircraft: [plane()], ageMs: 60_000 }) });
+    const first = await runPushCheck(newRuleState(), old.d);
+    const r = await runPushCheck(first.state, deps({ aircraft: [plane()] }).d);
+    expect(r.report).toMatchObject({ circlesFailed: 0, events: 0, sent: 0 });
+  });
+
+  it("still uses a slightly aged copy", async () => {
+    const first = await runPushCheck(newRuleState(), deps().d);
+    const aged = deps({
+      loadFeed: async () => ({ aircraft: [plane()], ageMs: MAX_PUSH_FEED_AGE_MS }),
+    });
+    expect((await runPushCheck(first.state, aged.d)).report).toMatchObject({ events: 1, sent: 2 });
   });
 
   it("respects the cooldown when an aircraft leaves and comes back", async () => {
@@ -404,6 +556,27 @@ describe("push store (Supabase REST)", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toMatch(/^https:\/\/x\.supabase\.co\/rest\/v1\/push_subscriptions\?/);
     expect((calls[0]!.init!.headers as Record<string, string>)["apikey"]).toBe("svc");
+  });
+
+  it("reads the rules in an order that does not change between checks, and says when an answer is cut", async () => {
+    const urls: URL[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const f = (async (url: string) => {
+      const u = new URL(url);
+      urls.push(u);
+      return Response.json(
+        u.pathname.endsWith("/push_rules")
+          ? Array.from({ length: 1000 }, (_, i) => rule("u1", "r" + i))
+          : [sub("u1")],
+      );
+    }) as typeof fetch;
+    await loadPushData({ url: "https://x.supabase.co", serviceKey: "svc" }, f);
+    // Rules saved together have the same updated_at; the primary key settles their order.
+    expect(urls[1]!.searchParams.get("order")).toBe("updated_at.asc,user_id.asc,rule_id.asc");
+    expect(warn.mock.calls).toEqual([
+      ["[push-store] push_rules: row limit reached, later rows were not read"],
+    ]);
+    warn.mockRestore();
   });
 
   it("deletes one subscription by user and endpoint, and reports failures", async () => {

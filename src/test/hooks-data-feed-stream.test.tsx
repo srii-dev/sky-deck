@@ -12,7 +12,12 @@ import {
 } from "@/hooks/use-feed-stream";
 import { useAircraftFeed } from "@/hooks/use-aircraft-feed";
 import { getAircraftFeed, searchAircraft } from "@/lib/adsb.functions";
-import type { Aircraft, FeedResponse } from "@/lib/aircraft";
+import {
+  DATA_BUSY_MESSAGE,
+  LAST_GOOD_MAX_MS,
+  type Aircraft,
+  type FeedResponse,
+} from "@/lib/aircraft";
 import { planBuffer, planCoverage } from "@/lib/coverage";
 import { diffTile, type TileMessage } from "@/lib/feed-delta";
 
@@ -200,6 +205,63 @@ describe("useFeedStream", () => {
     expect(sources()).toHaveLength(3);
   });
 
+  const refuse = () =>
+    act(() => {
+      latest().readyState = 2;
+      latest().emit("error");
+    });
+
+  it("waits out the pause after a failure even when the tiles change", async () => {
+    let wishes = [wish("40,-74,100")];
+    const { result, rerender } = renderHook(() => useFeedStream(wishes, true, () => undefined));
+    await tick(0);
+    refuse();
+    for (let i = 1; i <= 5; i++) {
+      wishes = [wish(`${40 + i},-74,100`)];
+      rerender();
+      await tick(1000);
+    }
+    expect(sources()).toHaveLength(1);
+    expect(result.current.status).toBe("failed");
+    // The retry comes at its time, for the tiles in view by then.
+    await tick(RETRY_FIRST_MS - 5000 + 10);
+    expect(sources()).toHaveLength(2);
+    expect(latest().url).toBe(streamUrl(wishes));
+    // The pans did not count as failures either: the next pause is the second one.
+    refuse();
+    await tick(2 * RETRY_FIRST_MS + 10);
+    await tick(10);
+    expect(sources()).toHaveLength(3);
+    // Once it works again, a pan opens the next stream at once.
+    act(() => latest().hello());
+    wishes = [wish("50,-74,100")];
+    rerender();
+    await tick(300);
+    expect(sources()).toHaveLength(4);
+  });
+
+  it("opens no retry in a hidden page, and none early because the page came back", async () => {
+    const setHidden = (h: boolean) => {
+      hidden = h;
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    };
+    const wishes = [wish("40,-74,100")];
+    renderHook(() => useFeedStream(wishes, true, () => undefined));
+    await tick(0);
+    refuse();
+    setHidden(true);
+    await tick(25_000);
+    setHidden(false);
+    await tick(1000);
+    expect(sources()).toHaveLength(1);
+    setHidden(true);
+    await tick(60_000);
+    expect(sources()).toHaveLength(1);
+    setHidden(false);
+    await tick(0);
+    expect(sources()).toHaveLength(2);
+  });
+
   it("fails after three connection errors in a row, but not when messages arrive in between", async () => {
     const wishes = [wish("40,-74,100")];
     const { result } = renderHook(() => useFeedStream(wishes, true, () => undefined));
@@ -339,6 +401,50 @@ describe("useAircraftFeed with the pushed stream", () => {
     expect(feed).toHaveBeenCalled();
     await tick(7000);
     expect(result.current.aircraft.map((a) => a.hex)).toEqual(["polled"]);
+  });
+
+  it("clears the last good aircraft when a connected stream reports failures for too long", async () => {
+    feed.mockResolvedValue({ aircraft: [], source: "adsb.lol", fetchedAt: Date.now() });
+    const { result } = renderHook(() => useAircraftFeed(view, null, 7000), { wrapper });
+    await tick(0);
+    act(() => latest().hello());
+    act(() => latest().tile(full(key, [plane("aaa111")])));
+    await tick(1100);
+    const goodAt = result.current.fetchedAt!;
+    const outage = async (untilMs: number) => {
+      while (Date.now() - goodAt < untilMs) {
+        act(() => latest().tile({ k: key, t: Date.now(), e: "down" }));
+        await tick(5500);
+      }
+    };
+    await outage(LAST_GOOD_MAX_MS - 12_000);
+    expect(result.current.error).toBe(DATA_BUSY_MESSAGE);
+    expect(result.current.aircraft).toHaveLength(1);
+    await outage(LAST_GOOD_MAX_MS + 7000);
+    expect(result.current.aircraft).toEqual([]);
+    expect(result.current.fetchedAt).toBe(goodAt);
+    // The stream was connected all along, and the aircraft come back with the next good answer.
+    expect(sources()).toHaveLength(1);
+    act(() => latest().tile({ k: key, t: Date.now(), s: "adsb.lol" }));
+    await tick(1100);
+    expect(result.current.error).toBeNull();
+    expect(result.current.aircraft).toHaveLength(1);
+  });
+
+  it("does not report a failure for a new view whose tiles have not answered yet", async () => {
+    feed.mockResolvedValue({ aircraft: [], source: "adsb.lol", fetchedAt: Date.now() });
+    const { result, rerender } = renderHook(
+      (p: { vp: Viewport }) => useAircraftFeed(p.vp, null, 7000),
+      { wrapper, initialProps: { vp: view } },
+    );
+    await tick(0);
+    act(() => latest().hello());
+    act(() => latest().tile(full(key, [plane("aaa111")])));
+    await tick(1100);
+    rerender({ vp: { lat: 10, lon: 10, radiusNm: 100 } });
+    await tick(2000);
+    expect(result.current.error).toBeNull();
+    expect(result.current.aircraft).toHaveLength(1);
   });
 
   it("polls only, with no stream, in saved-data mode and when the flag is off", async () => {

@@ -34,8 +34,11 @@ export function trailFeatures(trail: TrailPoint[]) {
   const curtains: Feature<Polygon>[] = [];
   for (let i = 1; i < trail.length; i++) {
     const p = trail[i - 1];
-    const q = trail[i];
-    if (!p || !q) continue;
+    const next = trail[i];
+    if (!p || !next) continue;
+    // Go the short way across the date line, not around the world. MapLibre accepts longitudes past 180.
+    const dLon = next.lon - p.lon;
+    const q = Math.abs(dLon) > 180 ? { ...next, lon: next.lon - Math.sign(dLon) * 360 } : next;
     if (Math.abs(p.lat - q.lat) < 1e-7 && Math.abs(p.lon - q.lon) < 1e-7) continue;
     const altFt = q.onGround ? 0 : (q.altFt ?? 0);
     const color = altitudeColor(q.altFt, q.onGround);

@@ -36,6 +36,8 @@ export interface ParsedRule {
 }
 
 export const DEFAULT_AREA_NM = 25;
+/** The highest altitude a saved rule can hold (cleanConditions in alert-rules.ts). */
+const MAX_ALTITUDE_FT = 60000;
 const NM_PER_MILE = 0.868976;
 const NM_PER_KM = 0.539957;
 
@@ -94,6 +96,7 @@ const STOP = new Set([
   "more",
   "ft",
   "feet",
+  "foot",
   "nm",
   "miles",
   "mile",
@@ -141,9 +144,51 @@ const KIND_WORDS: Record<string, AircraftKind> = {
   drones: "drone",
 };
 
+const FEET = new Set(["ft", "feet", "foot"]);
+
+/** After a number, these say that it is not a height in feet: "under 10 miles from JFK", "over 500 knots". */
+const NOT_FEET = new Set([
+  "nm",
+  "nmi",
+  "nautical",
+  "mi",
+  "mile",
+  "miles",
+  "km",
+  "kilometer",
+  "kilometers",
+  "kilometre",
+  "kilometres",
+  "m",
+  "meter",
+  "meters",
+  "metre",
+  "metres",
+  "kt",
+  "kts",
+  "knots",
+  "mph",
+  "kph",
+  "k",
+  "thousand",
+]);
+
+const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= "0" && ch <= "9";
+
+/** Drop punctuation, but keep a decimal point: "2.5k" is not "25k". A leading ".5" becomes "0.5". */
 function clean(token: string): string {
   let out = "";
-  for (const ch of token) {
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i] ?? "";
+    if (ch === "." && isDigit(token[i + 1]) && (out === "" || isDigit(token[i - 1]))) {
+      out += out === "" ? "0." : ".";
+      continue;
+    }
+    // A decimal comma ("12,5 km"): one or two digits follow, while a thousands comma has three.
+    if (ch === "," && isDigit(token[i - 1]) && /^\d{1,2}(?![\d,])/.test(token.slice(i + 1))) {
+      out += ".";
+      continue;
+    }
     if (
       ch === "." ||
       ch === "," ||
@@ -160,7 +205,13 @@ function clean(token: string): string {
   return out;
 }
 
-/** "5000", "5,000", "5k" or "fl350" in feet; null when it is not a number. */
+/** A number joined to its unit as two words: "5000ft" is "5000" and "ft". Other words stay whole. */
+function splitUnit(token: string): string[] {
+  const m = /^(\d[\d.]*k?)-?(ft|feet|foot|nmi?|mi|miles?|km)$/.exec(token);
+  return m ? [m[1] ?? "", m[2] ?? ""] : [token];
+}
+
+/** "5000", "5,000", "5k", "2.5k" or "fl350" in feet; null when it is not a number. */
 export function parseAltitudeFt(token: string): number | null {
   const t = clean(token).toLowerCase();
   if (t.startsWith("fl") && t.length > 2) {
@@ -174,6 +225,8 @@ export function parseAltitudeFt(token: string): number | null {
     body = body.slice(0, -1);
   }
   body = body.split(",").join("");
+  // "10.000 ft" is ten thousand written the European way; nobody gives an altitude to a thousandth of a foot.
+  if (mult === 1 && /^[1-9]\d{0,2}\.\d{3}$/.test(body)) body = body.replace(".", "");
   if (body === "" || !(body[0] && body[0] >= "0" && body[0] <= "9")) return null;
   const n = Number(body);
   return Number.isFinite(n) ? Math.round(n * mult) : null;
@@ -192,12 +245,19 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     .toLowerCase()
     .split(" ")
     .map(clean)
+    .flatMap(splitUnit)
     .filter((t) => t !== "");
   const c: RuleConditions = {};
   const understood: string[] = [];
   const errors: string[] = [];
   const used = new Array<boolean>(tokens.length).fill(false);
   const mark = (...idx: number[]) => idx.forEach((i) => (used[i] = true));
+  const altitudeAt = (i: number): number | null =>
+    NOT_FEET.has(tokens[i + 1] ?? "") ? null : parseAltitudeFt(tokens[i] ?? "");
+
+  // A rule holds one squawk, one callsign, one area and one of air or ground. A second, different one is left
+  // unused, so it is listed as not understood instead of quietly replacing the first.
+  const free = <T>(have: T | undefined, want: T) => have === undefined || have === want;
 
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i] ?? "";
@@ -255,7 +315,7 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
 
     // Altitude.
     if (t === "below" || t === "under" || t === "lower") {
-      const a = parseAltitudeFt(next === "than" ? (next2 ?? "") : (next ?? ""));
+      const a = altitudeAt(next === "than" ? i + 2 : i + 1);
       if (a != null) {
         c.altMaxFt = a;
         understood.push("below " + a.toLocaleString("en-US") + " ft");
@@ -266,7 +326,7 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
       }
     }
     if (t === "above" || t === "over" || t === "higher") {
-      const a = parseAltitudeFt(next === "than" ? (next2 ?? "") : (next ?? ""));
+      const a = altitudeAt(next === "than" ? i + 2 : i + 1);
       if (a != null) {
         c.altMinFt = a;
         understood.push("above " + a.toLocaleString("en-US") + " ft");
@@ -277,8 +337,11 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
       }
     }
     if (t === "between") {
-      const lo = parseAltitudeFt(next ?? "");
-      const hi = next2 === "and" || next2 === "to" ? parseAltitudeFt(tokens[i + 3] ?? "") : null;
+      const lo = altitudeAt(i + 1);
+      // "between 5,000 ft and 10,000 ft": the first number may have its own unit.
+      const joinAt = FEET.has(next2 ?? "") ? i + 3 : i + 2;
+      const join = tokens[joinAt];
+      const hi = join === "and" || join === "to" ? altitudeAt(joinAt + 1) : null;
       if (lo != null && hi != null) {
         c.altMinFt = Math.min(lo, hi);
         c.altMaxFt = Math.max(lo, hi);
@@ -289,8 +352,8 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
             c.altMaxFt.toLocaleString("en-US") +
             " ft",
         );
-        mark(i, i + 1, i + 2, i + 3);
-        i += 3;
+        for (let k = i; k <= joinAt + 1; k++) mark(k);
+        i = joinAt + 1;
         continue;
       }
     }
@@ -301,11 +364,26 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
       // "callsign starting with UAL": skip the filler words.
       while (
         j < tokens.length &&
-        ["starting", "starts", "begins", "beginning", "with", "number"].includes(tokens[j] ?? "")
+        ["starting", "starts", "begins", "beginning", "with", "number", "prefix", "is"].includes(
+          tokens[j] ?? "",
+        )
       )
         j++;
-      const v = (tokens[j] ?? "").toUpperCase();
-      if (v.length >= 1 && v.length <= 8 && isAlnum(v) && !STOP.has(v.toLowerCase())) {
+      const word = tokens[j] ?? "";
+      const v = word.toUpperCase();
+      // "flight" is also an ordinary noun ("any flight landing at JFK", "a flight 5 miles away"), so after it only
+      // an airline code (up to three letters) or letters with a number count. "callsign" takes any other word.
+      const looksRight =
+        t === "callsign" ||
+        (parseAltitudeFt(word) === null && (word.length <= 3 || /\d/.test(word)));
+      if (
+        v.length >= 1 &&
+        v.length <= 8 &&
+        isAlnum(v) &&
+        looksRight &&
+        !isRuleWord(word) &&
+        free(c.callsignPrefix, v)
+      ) {
         c.callsignPrefix = v;
         understood.push("flight " + v + "…");
         for (let k = i; k <= j; k++) mark(k);
@@ -315,20 +393,25 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
 
     // Squawk and emergencies.
-    if ((t === "squawk" || t === "squawking") && next !== undefined && isSquawk(next)) {
+    if (
+      (t === "squawk" || t === "squawking") &&
+      next !== undefined &&
+      isSquawk(next) &&
+      free(c.squawk, next)
+    ) {
       c.squawk = next;
       understood.push("squawk " + next);
       mark(i, i + 1);
       i += 1;
       continue;
     }
-    if (t === "emergency" || t === "mayday") {
+    if ((t === "emergency" || t === "mayday") && free(c.squawk, "7700")) {
       c.squawk = "7700";
       understood.push("emergency squawk 7700");
       mark(i);
       continue;
     }
-    if (t === "hijack" || t === "hijacking") {
+    if ((t === "hijack" || t === "hijacking") && free(c.squawk, "7500")) {
       c.squawk = "7500";
       understood.push("hijack squawk 7500");
       mark(i);
@@ -336,26 +419,26 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
 
     // In the air or on the ground.
-    if (t === "airborne" || t === "flying") {
+    if ((t === "airborne" || t === "flying") && free(c.airborne, true)) {
       c.airborne = true;
       understood.push("in the air");
       mark(i);
       continue;
     }
-    if (t === "taxiing" || t === "parked") {
+    if ((t === "taxiing" || t === "parked") && free(c.airborne, false)) {
       c.airborne = false;
       understood.push("on the ground");
       mark(i);
       continue;
     }
-    if (t === "on" && next === "the" && next2 === "ground") {
+    if (t === "on" && next === "the" && next2 === "ground" && free(c.airborne, false)) {
       c.airborne = false;
       understood.push("on the ground");
       mark(i, i + 1, i + 2);
       i += 2;
       continue;
     }
-    if (t === "in" && next === "the" && next2 === "air") {
+    if (t === "in" && next === "the" && next2 === "air" && free(c.airborne, true)) {
       c.airborne = true;
       understood.push("in the air");
       mark(i, i + 1, i + 2);
@@ -391,7 +474,7 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
 
     // Area: "within 40 nm of JFK", "within 40 miles of new york", "near JFK".
-    if (t === "within" || t === "near" || t === "around" || t === "over") {
+    if ((t === "within" || t === "near" || t === "around" || t === "over") && !c.area) {
       let j = i + 1;
       let radius: number | null = null;
       if (t === "within") {
@@ -454,7 +537,8 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
     }
   }
 
-  const ignored = tokens.filter((t, i) => !used[i] && !STOP.has(t) && !isNumberish(t));
+  // Numbers are listed too: a number nobody used is a condition the visitor thinks they set.
+  const ignored = tokens.filter((t, i) => !used[i] && !STOP.has(t));
   if (!hasConditions(c) && errors.length === 0) {
     errors.push(
       'I did not find anything to look for. Try something like "military aircraft within 50 nm of JFK".',
@@ -462,6 +546,9 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
   }
   const lo = c.altMinFt;
   const hi = c.altMaxFt;
+  // cleanConditions drops a higher altitude when the rule is saved, which would leave a wider rule than was asked for.
+  if (Math.max(lo ?? 0, hi ?? 0) > MAX_ALTITUDE_FT)
+    errors.push("The altitude must be at most " + MAX_ALTITUDE_FT.toLocaleString("en-US") + " ft.");
   if (lo !== undefined && hi !== undefined && lo > hi)
     errors.push("The lowest altitude is above the highest.");
   return {
@@ -488,10 +575,6 @@ function isSquawk(s: string): boolean {
   return true;
 }
 
-function isNumberish(t: string): boolean {
-  return t !== "" && (t[0] ?? "") >= "0" && (t[0] ?? "") <= "9";
-}
-
 const CONDITION_STARTS = new Set([
   "below",
   "under",
@@ -515,6 +598,45 @@ const CONDITION_STARTS = new Set([
 
 function isConditionStart(t: string): boolean {
   return CONDITION_STARTS.has(t) || KIND_WORDS[t] !== undefined;
+}
+
+/** Words with their own meaning in a rule, and small words, that can follow "flight" but are never a callsign. */
+const NOT_A_CALLSIGN = new Set([
+  "lower",
+  "higher",
+  "low",
+  "high",
+  "mil",
+  "government",
+  "gov",
+  "business",
+  "private",
+  "light",
+  "small",
+  "general",
+  "cessna",
+  "airliner",
+  "airliners",
+  "emergency",
+  "mayday",
+  "hijack",
+  "hijacking",
+  "flying",
+  "parked",
+  "contains",
+  "like",
+  "by",
+  "off",
+  "out",
+  "via",
+  "not",
+  "no",
+  "it",
+  "has",
+]);
+
+function isRuleWord(t: string): boolean {
+  return STOP.has(t) || isConditionStart(t) || NOT_A_CALLSIGN.has(t);
 }
 
 function isPlaceStart(tokens: string[], i: number, resolve: PlaceResolver): boolean {

@@ -39,6 +39,8 @@ export const getPireps = createServerFn({ method: "GET" })
       setResponseHeader("Cache-Control", "no-store");
       return null;
     }
+    const result = await loadPireps(data);
+    // Set only after the load: a failed server function is answered with status 200 and the headers set so far.
     setResponseHeader("Cache-Control", "public, max-age=60");
-    return loadPireps(data);
+    return result;
   });
