@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Info, Mountain, Radio, SlidersHorizontal, Box } from "lucide-react";
+import { Info, Mountain, Radio, SlidersHorizontal, Box, Telescope } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -1094,10 +1094,19 @@ function SkyDeck() {
                 shown={visible}
                 units={units}
               />
+              {/* A full page load on purpose: see SENSOR_PATH in security-headers.ts. */}
+              <Link
+                to="/look-up"
+                reloadDocument
+                className="mt-3 flex items-center gap-2 border-t border-border/40 pt-3 text-sm text-muted-foreground transition-colors hover:text-primary"
+              >
+                <Telescope className="size-4" />
+                Look up: aircraft above you
+              </Link>
               {/* In the popover, not the HUD row: that row has no spare width at ~1280 px. */}
               <Link
                 to="/inspector"
-                className="mt-3 flex items-center gap-2 border-t border-border/40 pt-3 text-sm text-muted-foreground transition-colors hover:text-primary"
+                className="mt-2 flex min-h-6 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-primary"
               >
                 <Radio className="size-4" />
                 ADS-B message inspector

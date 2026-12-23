@@ -14,6 +14,7 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as DisclaimerRouteImport } from './routes/disclaimer'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InspectorRouteImport } from './routes/inspector'
+import { Route as LookUpRouteImport } from './routes/look-up'
 import { Route as PressRouteImport } from './routes/press'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
@@ -48,6 +49,11 @@ const HelpRoute = HelpRouteImport.update({
 const InspectorRoute = InspectorRouteImport.update({
   id: '/inspector',
   path: '/inspector',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LookUpRoute = LookUpRouteImport.update({
+  id: '/look-up',
+  path: '/look-up',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PressRoute = PressRouteImport.update({
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/disclaimer': typeof DisclaimerRoute
   '/help': typeof HelpRoute
   '/inspector': typeof InspectorRoute
+  '/look-up': typeof LookUpRoute
   '/press': typeof PressRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -124,6 +131,7 @@ export interface FileRoutesByTo {
   '/disclaimer': typeof DisclaimerRoute
   '/help': typeof HelpRoute
   '/inspector': typeof InspectorRoute
+  '/look-up': typeof LookUpRoute
   '/press': typeof PressRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -142,6 +150,7 @@ export interface FileRoutesById {
   '/disclaimer': typeof DisclaimerRoute
   '/help': typeof HelpRoute
   '/inspector': typeof InspectorRoute
+  '/look-up': typeof LookUpRoute
   '/press': typeof PressRoute
   '/privacy': typeof PrivacyRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -161,6 +170,7 @@ export interface FileRouteTypes {
     | '/disclaimer'
     | '/help'
     | '/inspector'
+    | '/look-up'
     | '/press'
     | '/privacy'
     | '/robots.txt'
@@ -178,6 +188,7 @@ export interface FileRouteTypes {
     | '/disclaimer'
     | '/help'
     | '/inspector'
+    | '/look-up'
     | '/press'
     | '/privacy'
     | '/robots.txt'
@@ -195,6 +206,7 @@ export interface FileRouteTypes {
     | '/disclaimer'
     | '/help'
     | '/inspector'
+    | '/look-up'
     | '/press'
     | '/privacy'
     | '/robots.txt'
@@ -213,6 +225,7 @@ export interface RootRouteChildren {
   DisclaimerRoute: typeof DisclaimerRoute
   HelpRoute: typeof HelpRoute
   InspectorRoute: typeof InspectorRoute
+  LookUpRoute: typeof LookUpRoute
   PressRoute: typeof PressRoute
   PrivacyRoute: typeof PrivacyRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
@@ -260,6 +273,13 @@ declare module '@tanstack/react-router' {
       path: '/inspector'
       fullPath: '/inspector'
       preLoaderRoute: typeof InspectorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/look-up': {
+      id: '/look-up'
+      path: '/look-up'
+      fullPath: '/look-up'
+      preLoaderRoute: typeof LookUpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/press': {
@@ -341,6 +361,7 @@ const rootRouteChildren: RootRouteChildren = {
   DisclaimerRoute: DisclaimerRoute,
   HelpRoute: HelpRoute,
   InspectorRoute: InspectorRoute,
+  LookUpRoute: LookUpRoute,
   PressRoute: PressRoute,
   PrivacyRoute: PrivacyRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,

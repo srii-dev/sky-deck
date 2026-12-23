@@ -22,6 +22,7 @@ const TEXT_PAGES = [
   "/press",
   "/status",
   "/inspector",
+  "/look-up",
 ];
 const ALL_PAGES = [...TEXT_PAGES, "/this-page-does-not-exist", "/"];
 
