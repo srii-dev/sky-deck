@@ -174,7 +174,7 @@ The same credits, with the wording each source asks for, are shown in the app: o
 - Some flights show "Route not available" because the free route lookup does not know every flight.
 - Wide views still hit provider rate limits. The nearest three circles refresh every poll; farther circles refresh every other poll and keep their last positions. A cold view with nothing cached can come back empty until a provider answers.
 - On Cloudflare the feed cache, request sharing, pacing and back-off live in one shared object; other caches (routes, airports, weather) are still per server instance, and without the Durable Object binding (development, tests) everything is per instance.
-- Closed-page alerts depend on the browser's push service and have not been tried with a real one yet; they check only rules with an area, every two minutes, so an alert can arrive a few minutes late.
+- Closed-page alerts depend on the browser's push service and have not been tried with a real one yet; they check only rules with an area, every two minutes, so an alert can arrive a few minutes late. With the adsb.lol key set, an area nobody has open on the map may be refreshed only every 30 to 60 minutes, and its alerts come that late.
 - The emergency-squawk banner has been tested automatically but rarely seen with live data.
 
 ## Roadmap
