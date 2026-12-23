@@ -932,7 +932,12 @@ function SkyDeck() {
         </div>
 
         <div className="pointer-events-auto w-full md:max-w-sm">
-          <SearchBox aircraft={allAircraft} onAircraft={pickAircraft} onAirport={openAirport} />
+          <SearchBox
+            aircraft={allAircraft}
+            onAircraft={pickAircraft}
+            onAirport={openAirport}
+            selection={selectedHex ?? airport?.icao ?? null}
+          />
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-2 md:ml-auto">

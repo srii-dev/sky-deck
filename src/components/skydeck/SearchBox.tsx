@@ -14,12 +14,14 @@ interface Props {
   aircraft: Aircraft[];
   onAircraft: (a: Aircraft) => void;
   onAirport: (a: Airport) => void;
+  /** What the map has selected now (hex or airport code). A new one makes a search that still runs out of date. */
+  selection?: string | null;
 }
 
 type Item =
   { kind: "ac"; a: Aircraft } | { kind: "apt"; a: Airport } | { kind: "recent"; term: string };
 
-export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
+export function SearchBox({ aircraft, onAircraft, onAirport, selection }: Props) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,17 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
   const [recent, setRecent] = useState<string[]>([]);
   // Read after hydration so the first render matches the server.
   useEffect(() => setRecent(loadRecent()), []);
+
+  // Counts up when a running search no longer matters (new text, another search, something else picked), so its late
+  // answer is ignored.
+  const searchRun = useRef(0);
+  const dropSearch = () => {
+    searchRun.current++;
+    setBusy(false);
+  };
+  useEffect(() => {
+    if (selection) dropSearch();
+  }, [selection]);
 
   const items = useMemo<Item[]>(() => {
     const s = q.trim().toUpperCase();
@@ -46,6 +59,7 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
   // `keepFocus`: picked with Enter, so focus stays in the box and the panel that opens takes it (use-panel-focus.ts).
   // A tap or click on a suggestion drops focus instead, which also closes the on-screen keyboard on a phone.
   const pick = (it: Item, keepFocus = false) => {
+    dropSearch();
     if (it.kind === "recent") {
       setQ(it.term);
       setActive(0);
@@ -65,15 +79,17 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
     if (s.length < 2) return;
     const apt = findAirport(s);
     if (apt) return pick({ kind: "apt", a: apt }, true);
+    const run = ++searchRun.current;
     setBusy(true);
     try {
       const res = await searchAircraft({ data: { q: s } });
+      if (run !== searchRun.current) return;
       if (res.aircraft[0]) pick({ kind: "ac", a: res.aircraft[0] }, true);
       else toast(res.error ?? `No live aircraft or airport matches “${s.toUpperCase()}”`);
     } catch {
-      toast.error("Search failed — try again");
+      if (run === searchRun.current) toast.error("Search failed — try again");
     } finally {
-      setBusy(false);
+      if (run === searchRun.current) setBusy(false);
     }
   };
 
@@ -92,6 +108,7 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
           id={SEARCH_INPUT_ID}
           value={q}
           onChange={(e) => {
+            dropSearch();
             setQ(e.target.value);
             setActive(0);
             setOpen(true);
@@ -117,7 +134,12 @@ export function SearchBox({ aircraft, onAircraft, onAirport }: Props) {
         {q && (
           <button
             aria-label="Clear search"
-            onClick={() => setQ("")}
+            onClick={() => {
+              dropSearch();
+              setQ("");
+              // This button goes away with the text, which would drop focus to the page body.
+              inputRef.current?.focus();
+            }}
             className="px-3 text-muted-foreground hover:text-foreground"
           >
             <X className="size-4" />
