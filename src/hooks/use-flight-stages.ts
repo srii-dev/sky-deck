@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import type { NotifyAlert } from "@/hooks/use-discord-alerts";
 import type { HoldMessage } from "@/hooks/use-quiet-hours";
 import type { Aircraft, FlightRoute } from "@/lib/aircraft";
 import { getFlightRoute } from "@/lib/adsb.functions";
@@ -43,6 +44,8 @@ export function useFlightStages(opts: {
   onShow: (hex: string) => void;
   /** Quiet hours: true keeps the message back; the stage is recorded either way. */
   hold?: HoldMessage | undefined;
+  /** Also gets every message shown here (Discord alerts). */
+  notify?: NotifyAlert | undefined;
 }): Record<string, FlightView> {
   const { aircraft, watch, alertsOn, onShow } = opts;
   const flights = useMemo(
@@ -56,6 +59,8 @@ export function useFlightStages(opts: {
   onShowRef.current = onShow;
   const holdRef = useRef(opts.hold);
   holdRef.current = opts.hold;
+  const notifyRef = useRef(opts.notify);
+  notifyRef.current = opts.notify;
 
   // This browser's saved timelines, read after the first render.
   useEffect(() => setTracks(loadTracks()), []);
@@ -120,6 +125,7 @@ export function useFlightStages(opts: {
               action: { label: "Show", onClick: () => onShowRef.current(a.hex) },
               duration: 8000,
             });
+            notifyRef.current?.({ title: cs + " " + msg, detail: "", hex: a.hex });
           }
         }
       }

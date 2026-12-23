@@ -18,6 +18,9 @@ export const CSP_CONNECT_ORIGINS = [
   "https://api.rainviewer.com", // radar frame list
   "https://tilecache.rainviewer.com", // radar tiles
   "https://mesonet.agron.iastate.edu", // echo tops (Iowa State Mesonet WMS)
+  // Alerts to the visitor's own Discord webhook. Must stay listed: a violation report holds the whole blocked address,
+  // which works like a password, and would put it in our log.
+  "https://discord.com",
   "https://api.airframes.io", // ACARS messages, on demand from the browser
 ] as const;
 

@@ -108,6 +108,7 @@ import { COLOR_MODE_KEY, normalizeColorMode, type ColorMode } from "@/lib/airlin
 import { embedCode, isEmbed } from "@/lib/embed";
 import { useNotifyPrefs } from "@/hooks/use-notify-prefs";
 import { composeMapImage, imageFilename, type MapImageInfo } from "@/lib/map-image";
+import { useDiscordAlerts } from "@/hooks/use-discord-alerts";
 import { useQuietHours } from "@/hooks/use-quiet-hours";
 import { sunTimes } from "@/lib/sun";
 
@@ -270,6 +271,9 @@ function SkyDeck() {
   const notify = useNotifyPrefs();
   // Quiet hours (Phase 24m): messages wait during the visitor's chosen hours.
   const { quiet, setQuiet, hold } = useQuietHours();
+  // Copies of the alert messages to the visitor's own Discord channel (Phase 24u). None in an embedded map, because
+  // the alerts themselves are off there.
+  const { discord, notify: toDiscord } = useDiscordAlerts();
   const [smoothMotion, setSmoothMotion] = useFlagPref(STORAGE_KEYS.smoothMotion, true);
   const [motionDelaySec, setMotionDelaySec] = useState<number | null>(null);
   const [selectedMotion, setSelectedMotion] = useState<{ hex: string; m: MotionState } | null>(
@@ -747,6 +751,7 @@ function SkyDeck() {
     alertsOn: alertsActive && notify.prefs.stages,
     onShow: (hex) => onSelect(hex),
     hold,
+    notify: toDiscord,
   });
   // Alert rules (Phase 10): conditions checked against every update, an area drawn on the map.
   const alertRules = useAlertRules({
@@ -754,6 +759,7 @@ function SkyDeck() {
     enabled: alertsActive && notify.prefs.rules,
     onShow: (hex) => onSelect(hex),
     hold,
+    notify: toDiscord,
   });
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesEverOpened, setRulesEverOpened] = useState(false);
@@ -843,6 +849,7 @@ function SkyDeck() {
     enabled: alertsActive && notify.prefs.watch,
     onShow: (hex) => onSelect(hex),
     hold,
+    notify: toDiscord,
   });
   // Types and registrations the visitor has opened, achievements and daily challenges (Phase 13).
   const collection = useCollection(selected, notify.prefs.achievements && !embed, hold);
@@ -1438,6 +1445,7 @@ function SkyDeck() {
         onColorBy={chooseColorBy}
         notify={notify.prefs}
         onNotify={notify.set}
+        discord={discord}
         quiet={quiet}
         onQuiet={setQuiet}
         onCopyEmbed={copyEmbed}

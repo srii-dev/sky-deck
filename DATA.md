@@ -10,6 +10,8 @@ Saved with localStorage under these keys (the list is `STORAGE_KEYS` in `src/lib
 
 The rules a visitor creates (conditions, a name, areas as a centre and radius) are kept in this browser's localStorage under `skydeck:alert-rules`. They are not sent anywhere or saved to an account, unless the visitor is signed in and switches on closed-page alerts: then copies of the rules that have an area go to the account (see "With an account" below). Settings, Delete my saved data removes the browser's copy. An overhead rule set up with Use my location holds that place, rounded to about 100 m, as its area. Quiet hours (on or off, from, until) are kept under `skydeck:quiet-hours`; while closed-page alerts are on, the hours and the browser's time zone name are saved inside each copied rule.
 
+A Discord webhook address, if the visitor sets one up in Settings, is kept with its on or off switch under `skydeck:discord`. It works like a password for that Discord channel, so it is never sent to our server, logged, put in a link or included in Download my data. While it is on, the browser posts the text of each alert message (watched items, tracked flights, alert rules, with the rule's name) and a link to that aircraft's page directly to Discord. Remove webhook in Settings, or Delete my saved data, removes it.
+
 ## Tracked flight stages (this browser only)
 
 The last stage changes of watched flights (flight number, stage, time; at most a few per flight) are kept in this browser's localStorage under `skydeck:flight-stages`. They are not sent anywhere or saved to an account. Settings, Delete my saved data removes them. Looking up a watched flight's route sends only its flight number to our server, as for the aircraft panel.

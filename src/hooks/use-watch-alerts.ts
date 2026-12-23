@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
+import type { NotifyAlert } from "@/hooks/use-discord-alerts";
 import type { HoldMessage } from "@/hooks/use-quiet-hours";
 import type { Aircraft } from "@/lib/aircraft";
 import { currentAirportList, isLargeLoaded, loadLargeAirports } from "@/lib/airport-list";
@@ -25,6 +26,8 @@ export function useWatchAlerts(opts: {
   onShow: (hex: string) => void;
   /** Quiet hours: true keeps the message back. Emergencies are shown anyway. */
   hold?: HoldMessage | undefined;
+  /** Also gets every message shown here (Discord alerts). */
+  notify?: NotifyAlert | undefined;
 }) {
   const { aircraft, watch, enabled, onShow } = opts;
   const stateRef = useRef<AlertState>(newAlertState());
@@ -32,6 +35,8 @@ export function useWatchAlerts(opts: {
   onShowRef.current = onShow;
   const holdRef = useRef(opts.hold);
   holdRef.current = opts.hold;
+  const notifyRef = useRef(opts.notify);
+  notifyRef.current = opts.notify;
 
   const airportKeys = useMemo(
     () => watch.filter((w) => w.kind === "airport").map((w) => w.key),
@@ -60,6 +65,8 @@ export function useWatchAlerts(opts: {
         toast.error(e.title, { description: e.detail, action: show, duration: 15_000 });
       else if (!holdRef.current?.())
         toast(e.title, { description: e.detail, action: show, duration: 8000 });
+      else continue;
+      notifyRef.current?.(e);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aircraft, enabled]);
