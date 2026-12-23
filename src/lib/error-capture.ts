@@ -1,3 +1,5 @@
+import { isBadRequestError } from "./server-error";
+
 // Captures the original Error out-of-band so server.ts can recover the stack
 // when h3 has already swallowed the throw into a generic 500 Response.
 
@@ -77,6 +79,12 @@ console.error = (...args: unknown[]) => {
     console.warn(
       "[request aborted] the browser closed the connection before the response finished",
     );
+    return;
+  }
+  // TanStack Start itself logs a server-function payload it cannot parse. As in start.ts, only the kind of error is
+  // logged: a JSON parser's message quotes what the caller sent.
+  if (args[0] === "Server Fn Error!" && isBadRequestError(args[1])) {
+    console.warn("[request] rejected a malformed request");
     return;
   }
   const expanded = args.map((arg) => {

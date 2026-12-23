@@ -27,7 +27,9 @@ export const getAirspace = createServerFn({ method: "GET" })
       setResponseHeader("Cache-Control", "no-store");
       return null;
     }
-    setResponseHeader("Cache-Control", "public, max-age=3600");
     const { layer, ...box } = data;
-    return loadAirspace(layer, box);
+    const result = await loadAirspace(layer, box);
+    // Set only after the load: a failed server function is answered with status 200 and the headers set so far.
+    setResponseHeader("Cache-Control", "public, max-age=3600");
+    return result;
   });
