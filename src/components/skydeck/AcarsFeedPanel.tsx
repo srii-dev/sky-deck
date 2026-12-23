@@ -30,6 +30,7 @@ import {
   LATEST_CACHE_MS,
   fetchLatestMessages,
 } from "@/lib/airframes-client";
+import { overlayOpen } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ACARS_DISCLOSURE, ACARS_NOTICE } from "./AcarsMessages";
 
@@ -214,9 +215,16 @@ function MessageCard({
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => cardRef.current?.focus(), []);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => {
+      // An open dialog or popover is above the card, so Escape is for that one.
+      if (e.key !== "Escape" || overlayOpen(document)) return;
+      // Marked as used, so the same press does not also close the aircraft or airport behind the card.
+      e.preventDefault();
+      onClose();
+    };
+    // Capture: the page's own Escape shortcut also listens on window and was added first.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   const report = buildAcarsReport(
@@ -418,7 +426,13 @@ export function AcarsFeedPanel({
       if (!todo.length) return;
       nextBatchAt.current = Date.now() + batchGap.current;
       setBriefs((b) => {
-        const next = { ...b };
+        // Only messages still kept (or open in the card): older ones would pile up, and one that failed would keep
+        // the AI notice on screen.
+        const next: Record<number, Brief> = {};
+        for (const m of openedRef.current ? [...messages, openedRef.current] : messages) {
+          const kept = b[m.id];
+          if (kept) next[m.id] = kept;
+        }
         for (const m of todo) next[m.id] = { state: "pending" };
         return next;
       });

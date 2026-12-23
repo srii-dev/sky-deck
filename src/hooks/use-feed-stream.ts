@@ -80,6 +80,8 @@ export function useFeedStream(
   // Bumped to make the connection effect run again (resync, or the retry after a failure).
   const [attempt, setAttempt] = useState(0);
   const failuresRef = useRef(0);
+  /** No connection is opened before this time after a failure, also when the tiles change (a pan). */
+  const retryAtRef = useRef(0);
 
   // The subscription: tile keys with their kind. A new view that needs other tiles changes it.
   const subKey = wishes.map((w) => `${w.buffer ? "p" : "c"}${w.key}`).join("|");
@@ -112,6 +114,7 @@ export function useFeedStream(
       changeRef.current();
       if (retry) {
         const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (failuresRef.current - 1));
+        retryAtRef.current = Date.now() + wait;
         retryTimer = setTimeout(() => {
           if (!closed) setAttempt((n) => n + 1);
         }, wait);
@@ -120,6 +123,11 @@ export function useFeedStream(
 
     const connect = () => {
       if (closed || es) return;
+      // A retry that comes due in a hidden page waits; onVisibility connects when the page returns.
+      if (document.hidden) {
+        paused = true;
+        return;
+      }
       setStatusBoth("connecting");
       lastAny = Date.now();
       const source = new EventSource(streamUrl(wishRef.current));
@@ -206,7 +214,14 @@ export function useFeedStream(
     };
 
     // A short wait first, so a pan that crosses several tiles opens one connection, not one per step.
-    const startTimer = setTimeout(connect, tilesRef.current.size ? RESUBSCRIBE_DEBOUNCE_MS : 0);
+    // After a failure the retry time still holds, however often the view moves; polling serves the page until then.
+    const startTimer = setTimeout(
+      connect,
+      Math.max(
+        tilesRef.current.size ? RESUBSCRIBE_DEBOUNCE_MS : 0,
+        retryAtRef.current - Date.now(),
+      ),
+    );
     const watchdog = setInterval(() => {
       if (closed || paused || !es) return;
       if (Date.now() - lastAny > SILENT_MS) fail(true);
@@ -216,8 +231,10 @@ export function useFeedStream(
     const onVisibility = () => {
       if (document.hidden) {
         hiddenTimer = setTimeout(() => {
+          // Nothing is open (waiting to retry): the wait goes on.
+          if (!es) return;
           paused = true;
-          es?.close();
+          es.close();
           es = null;
           for (const copy of tilesRef.current.values()) copy.hasBase = false;
           setStatusBoth("connecting");

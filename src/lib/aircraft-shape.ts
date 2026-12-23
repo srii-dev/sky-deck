@@ -15,13 +15,17 @@ export const SHAPE_LABELS: Record<IconShape, string> = {
 };
 
 /** Four-engine jets that are drawn with four engines. */
-const QUAD = /^(B74\d|A38\d|A34\d|A124|A225|C5M?$|IL96|IL76|C17|B52|K35R|B70\d|VC10)/;
+const QUAD =
+  /^(B74[\dSRD]|BLCF|A38\d|A34\d|A124|A225|C5M?$|IL96|IL86|IL76|C17$|B52|K35R|C135|R135|C141|B70\d|VC10)/;
 /** Jets with engines on the rear fuselage and a T-tail or high tail. */
 const REAR_ENGINE =
   /^(CRJ\d|CRJX|E13\d|E14\d|E145|MD8\d|MD9\d|DC9|B717|B712|F70|F100|RJ\d\d|B46\d)/;
-/** Twin turboprops (straight wing, propellers). Single-engine light aircraft keep the light icon. */
+/**
+ * Twin turboprops (straight wing, propellers). Single-engine light aircraft keep the light icon. P3 only as the whole
+ * code: P32R and P32T are Piper light aircraft.
+ */
 const TURBOPROP =
-  /^(AT4\d|AT7\d|ATP|DH8[A-D]|SF34|SB20|JS3\d|JS41|E110|E120|B190|D328|F50|F27|DHC6|DHC7|C130|C30J|C212|CN35|L410|Y12|A400|SW4|P3)/;
+  /^(AT4\d|AT7\d|ATP|DH8[A-D]|SF34|SB20|JS3\d|JS41|E110|E12[01]|B190|D228|D328|F50|F27|DHC6|DHC7|C130|C30J|C160|C212|C27J|C295|CN35|AN[1-6]\d|MA60|L410|Y12|A400|P180|MU2$|AC9[05]|SW4|P3$)/;
 /** Fighters and trainers, only for aircraft with no category of their own. */
 const FIGHTER =
   /^(F16|F15|F18[HS]?|F35|F22|F14|F4|F5|EUFI|RFAL|GRIF|TORN|A10|T38|HAWK|M346|SU(25|27|30|34|35)|MG(29|31)|MIR[2F]?)$/;

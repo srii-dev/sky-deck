@@ -10,10 +10,12 @@ const FT_TO_M = 0.3048;
 const KT_TO_KMH = 1.852;
 const KT_TO_MPH = 1.150779;
 
+// Math.round and toFixed keep the sign of a small negative number ("-0"). Adding 0 turns -0 into 0.
+
 export function fmtAltitude(ft: number | null, u: UnitSystem): string {
   if (ft == null) return "—";
-  if (u === "metric") return `${Math.round(ft * FT_TO_M).toLocaleString("en-US")} m`;
-  return `${Math.round(ft).toLocaleString("en-US")} ft`;
+  if (u === "metric") return `${(Math.round(ft * FT_TO_M) + 0).toLocaleString("en-US")} m`;
+  return `${(Math.round(ft) + 0).toLocaleString("en-US")} ft`;
 }
 
 export function fmtSpeed(kt: number | null, u: UnitSystem): string {
@@ -25,9 +27,13 @@ export function fmtSpeed(kt: number | null, u: UnitSystem): string {
 
 export function fmtVerticalRate(fpm: number | null, u: UnitSystem): string {
   if (fpm == null) return "—";
-  const sign = fpm > 0 ? "+" : "";
-  if (u === "metric") return `${sign}${((fpm * FT_TO_M) / 60).toFixed(1)} m/s`;
-  return `${sign}${Math.round(fpm).toLocaleString("en-US")} ft/min`;
+  // The plus sign comes from the rounded value, so a rate that rounds to zero has no sign.
+  if (u === "metric") {
+    const mps = Number(((fpm * FT_TO_M) / 60).toFixed(1)) + 0;
+    return `${mps > 0 ? "+" : ""}${mps.toFixed(1)} m/s`;
+  }
+  const rate = Math.round(fpm) + 0;
+  return `${rate > 0 ? "+" : ""}${rate.toLocaleString("en-US")} ft/min`;
 }
 
 export function fmtHeading(deg: number | null): string {

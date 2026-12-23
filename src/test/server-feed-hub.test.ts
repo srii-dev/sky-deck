@@ -17,6 +17,7 @@ const src = vi.hoisted(() => ({
 vi.mock("@/lib/adsb-sources", () => ({
   loadFeedCached: src.loadFeedCached,
   restoreQuota: src.restoreQuota,
+  snapFeedCircle: (lat: number, lon: number, radiusNm: number) => ({ lat, lon, radiusNm }),
   quotaSnapshot: (): QuotaState => ({
     ...freshQuotaState(),
     recent: Array.from({ length: src.count }, (_, i) => i),
@@ -86,6 +87,36 @@ describe("FeedHub", () => {
     await hub.load(1, 2, 3);
     expect(ctx.writes.map((w) => w.key)).toEqual(["quota"]);
     expect(JSON.stringify(ctx.writes)).not.toContain("abc123");
+  });
+
+  it("keeps refreshing an open stream when setting the alarm fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = fakeCtx();
+      const setAlarm = vi.fn<(at: number) => Promise<void>>().mockResolvedValue(undefined);
+      const deleteAlarm = vi.fn(async () => undefined);
+      Object.assign(ctx.storage, { setAlarm, deleteAlarm });
+      const hub = new FeedHub(ctx as never, {});
+      await ctx.ready;
+      src.loadFeedCached.mockResolvedValue(feed("ok"));
+      setAlarm.mockRejectedValueOnce(new Error("storage down"));
+      const res = await hub.fetch(new Request("https://hub/stream?c=40,-74,100"));
+      expect(res.status).toBe(200);
+      expect(src.loadFeedCached).not.toHaveBeenCalled();
+      // The tick the alarm would have run happens anyway, and asks for the next alarm.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(src.loadFeedCached).toHaveBeenCalledTimes(1);
+      expect(setAlarm).toHaveBeenCalledTimes(2);
+      // That one worked: nothing but the alarm ticks from here on.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(src.loadFeedCached).toHaveBeenCalledTimes(1);
+      await hub.alarm();
+      expect(src.loadFeedCached).toHaveBeenCalledTimes(2);
+      await res.body!.cancel();
+      expect(deleteAlarm).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not save when loading fails", async () => {

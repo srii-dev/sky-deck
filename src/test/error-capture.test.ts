@@ -36,6 +36,24 @@ describe("console.error wrapper", () => {
     expect(String(error.mock.calls[0]?.[2])).toContain("boom");
   });
 
+  it("does not log what the caller sent when a server-function payload cannot be parsed", async () => {
+    const { error, warn } = await load();
+    let bad: unknown;
+    try {
+      JSON.parse("SECRET-callsign");
+    } catch (e) {
+      bad = e;
+    }
+    expect(String(bad)).toContain("SECRET");
+    console.error("Server Fn Error!", bad);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([["[request] rejected a malformed request"]]);
+
+    // Any other failure there is ours and is still logged in full.
+    console.error("Server Fn Error!", new Error("boom"));
+    expect(String(error.mock.calls[0]?.[1])).toContain("boom");
+  });
+
   it("logs ordinary errors in full", async () => {
     const { error } = await load();
     console.error(new Error("boom", { cause: new Error("root") }));

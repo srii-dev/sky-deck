@@ -52,3 +52,13 @@ describe("security definer functions", () => {
     }
   });
 });
+
+describe("recently viewed flights", () => {
+  it("lets the database correct a viewed time in the future, before the row is written", () => {
+    const flat = all.toLowerCase().split(/\s+/).join(" ");
+    expect(flat).toContain("new.viewed_at := least(coalesce(new.viewed_at, now()), now())");
+    expect(flat).toContain(
+      "create trigger recent_flights_before_write before insert or update on public.recent_flights",
+    );
+  });
+});

@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, ChevronUp, Crosshair, Plane, Star, Video, X } from "lucide-react";
 
@@ -225,7 +233,9 @@ export function AircraftPanel(props: Props) {
   );
 
   const r = route.data;
-  const body = (
+  // The phone sheet and the side panel are both in the page, so each copy of the switches needs its own ids.
+  const uid = useId();
+  const body = (copy: "sheet" | "side") => (
     <div className="space-y-4">
       <div className="rounded-md border border-border/60 bg-background/40 px-3 py-3">
         <div className="hud-label mb-2">Route</div>
@@ -344,24 +354,32 @@ export function AircraftPanel(props: Props) {
 
       <div className="space-y-3 rounded-md border border-border/60 bg-background/40 px-3 py-3">
         <div className="flex items-center justify-between">
-          <Label htmlFor="trail3d" className="text-sm">
+          <Label htmlFor={`${uid}-${copy}-trail3d`} className="text-sm">
             3D trail at real altitude
           </Label>
-          <Switch id="trail3d" checked={props.trail3d} onCheckedChange={props.onTrail3d} />
+          <Switch
+            id={`${uid}-${copy}-trail3d`}
+            checked={props.trail3d}
+            onCheckedChange={props.onTrail3d}
+          />
         </div>
         <div className="flex items-center justify-between">
-          <Label htmlFor="follow" className="flex items-center gap-2 text-sm">
+          <Label htmlFor={`${uid}-${copy}-follow`} className="flex items-center gap-2 text-sm">
             <Crosshair className="size-4 text-muted-foreground" /> Follow aircraft
           </Label>
-          <Switch id="follow" checked={props.follow} onCheckedChange={props.onFollow} />
+          <Switch
+            id={`${uid}-${copy}-follow`}
+            checked={props.follow}
+            onCheckedChange={props.onFollow}
+          />
         </div>
         <div className="flex items-center justify-between">
-          <Label htmlFor="chase" className="flex items-center gap-2 text-sm">
+          <Label htmlFor={`${uid}-${copy}-chase`} className="flex items-center gap-2 text-sm">
             <Video className="size-4 text-muted-foreground" /> Chase camera
             <span className="text-[11px] text-muted-foreground">(needs Follow)</span>
           </Label>
           <Switch
-            id="chase"
+            id={`${uid}-${copy}-chase`}
             checked={props.chase}
             disabled={!props.follow}
             onCheckedChange={props.onChase}
@@ -398,11 +416,11 @@ export function AircraftPanel(props: Props) {
         ) : (
           <div className="space-y-2 border-t border-border/40 pt-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="glide-ring" className="text-sm">
+              <Label htmlFor={`${uid}-${copy}-glide-ring`} className="text-sm">
                 Glide range ring
               </Label>
               <Switch
-                id="glide-ring"
+                id={`${uid}-${copy}-glide-ring`}
                 checked={props.glideRing}
                 onCheckedChange={props.onGlideRing}
               />
@@ -541,7 +559,7 @@ export function AircraftPanel(props: Props) {
             </Cell>
           </div>
         )}
-        {expanded && <div className="overflow-y-auto px-4 pb-5">{body}</div>}
+        {expanded && <div className="overflow-y-auto px-4 pb-5">{body("sheet")}</div>}
       </section>
       <aside
         data-map-panel
@@ -553,7 +571,7 @@ export function AircraftPanel(props: Props) {
         style={{ top: "calc(var(--hud-h, 76px) + 8px)" }}
       >
         <div className="border-b border-border/60 p-4">{header(false)}</div>
-        <div className="flex-1 overflow-y-auto p-4">{body}</div>
+        <div className="flex-1 overflow-y-auto p-4">{body("side")}</div>
       </aside>
     </>
   );

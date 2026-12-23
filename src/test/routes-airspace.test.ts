@@ -65,6 +65,33 @@ describe("route geometry", () => {
     expect(routeLineParts(JFK, LAX, 20)).toHaveLength(1);
   });
 
+  it("brings both parts to the date line, so the route has no gap there", () => {
+    const SYD = { lat: -33.9461, lon: 151.1772 };
+    for (const [from, to, edge] of [
+      [SYD, LAX, 180],
+      [LAX, SYD, -180],
+    ] as const) {
+      const parts = routeLineParts(from, to);
+      expect(parts).toHaveLength(2);
+      const before = parts[0]!.at(-1)!;
+      const after = parts[1]![0]!;
+      expect(before[0]).toBe(edge);
+      expect(after[0]).toBe(-edge);
+      expect(after[1]).toBe(before[1]);
+      // The crossing is on the route, between the points on each side of it.
+      const lats = [parts[0]!.at(-2)![1], parts[1]![1]![1]];
+      expect(before[1]).toBeGreaterThan(Math.min(...lats));
+      expect(before[1]).toBeLessThan(Math.max(...lats));
+      const off = routeProgress(from, to, { lat: before[1], lon: before[0] }, 5000).offLineNm;
+      expect(off).toBeLessThan(2);
+    }
+  });
+
+  it("gives finite points for a route that lies on the date line", () => {
+    const parts = routeLineParts({ lat: 10, lon: 180 }, { lat: 20, lon: -180 });
+    expect(parts.flat(2).every(Number.isFinite)).toBe(true);
+  });
+
   it("finds the progress of an aircraft along the line", () => {
     const mid = intermediatePoint(JFK, LAX, 0.25);
     const p = routeProgress(JFK, LAX, mid);

@@ -105,13 +105,26 @@ export const ROUTE_MISMATCH_NM = 150;
 export const GROUND_MISMATCH_NM = 60;
 
 /**
- * The stage of one aircraft. `prev` is the stage seen last time (it settles cases the numbers cannot, such as
- * whether a stopped aircraft is about to leave or has just arrived).
+ * How long a descent, approach or arrival seen earlier still counts as this flight's. Longer than a descent with a
+ * long hold (a flight that turned back does land at its origin), and shorter than the gap between one day's arrival
+ * and the next day's departure with the same callsign: about 5 hours after the longest flights.
+ */
+export const OLD_ARRIVAL_MS = 2 * 60 * 60_000;
+
+/** The previous stage belongs to the end of a flight, long enough ago that it can be an earlier flight. */
+export function isOldArrival(prev: FlightStage | null, prevAgeMs: number): boolean {
+  return prev !== null && STEP_OF[prev] >= STEP_OF.descent && prevAgeMs > OLD_ARRIVAL_MS;
+}
+
+/**
+ * The stage of one aircraft. `prevStage` is the stage seen last time (it settles cases the numbers cannot, such as
+ * whether a stopped aircraft is about to leave or has just arrived), and `prevAgeMs` is how long ago it began.
  */
 export function inferStage(
   a: StageInput,
   routeOnFile: StageRoute | null,
-  prev: FlightStage | null,
+  prevStage: FlightStage | null,
+  prevAgeMs = 0,
 ): StageResult {
   const here = { lat: a.lat, lon: a.lon };
   // The route comes from a database that can be weeks old: when the aircraft is clearly somewhere else, ignore it.
@@ -133,6 +146,14 @@ export function inferStage(
   const gs = a.gs ?? 0;
   const alt = a.altFt;
   const vr = a.vRate ?? 0;
+  const atOrigin = dOrigin != null && dDest != null && dOrigin <= AT_AIRPORT_NM && dOrigin < dDest;
+  const atDestination =
+    dDest != null && dOrigin != null && dDest <= AT_AIRPORT_NM && dDest < dOrigin;
+  // Callsigns are used again, often the next day. An old arrival is an earlier flight's when the aircraft is at its
+  // origin, or when it moves on the ground somewhere that is not its destination. Parked anywhere else (or with no
+  // route to tell) it is still the aircraft that arrived.
+  const leavingAgain = atOrigin || (a.onGround && gs >= GATE_SPEED_KT && !atDestination);
+  const prev = leavingAgain && isOldArrival(prevStage, prevAgeMs) ? null : prevStage;
   // Arrival side: it just came down from a descent or approach, or it is on the ground close to the
   // destination and nearer to it than to the origin.
   const arrivedSide =
@@ -141,7 +162,7 @@ export function inferStage(
     prev === "landing" ||
     prev === "taxi-in" ||
     prev === "gate-in" ||
-    (dDest != null && dOrigin != null && dDest <= AT_AIRPORT_NM && dDest < dOrigin);
+    atDestination;
   let stage: FlightStage;
   if (a.onGround) {
     if (arrivedSide) {
@@ -227,6 +248,24 @@ export function recordStage(
   };
 }
 
+/** How long ago the last recorded stage began, ms. 0 when there is none. */
+export function stageAgeMs(track: FlightTrack | undefined, now: number): number {
+  const last = track?.changes[track.changes.length - 1];
+  return last ? now - last.at : 0;
+}
+
+/**
+ * A track whose last change is older than this is dropped: it is an earlier flight. A stage is only recorded when it
+ * begins, so this has to be longer than the longest cruise (about 18 hours), and it is under a day so that the same
+ * callsign tomorrow starts clean where it can.
+ */
+export const TRACK_MAX_AGE_MS = 20 * 60 * 60_000;
+
+/** The track, or undefined when it is too old to belong to the flight in view. */
+export function freshTrack(track: FlightTrack | undefined, now: number): FlightTrack | undefined {
+  return stageAgeMs(track, now) > TRACK_MAX_AGE_MS ? undefined : track;
+}
+
 export function currentStage(track: FlightTrack | undefined): FlightStage | null {
   return track?.changes[track.changes.length - 1]?.stage ?? null;
 }
@@ -261,7 +300,7 @@ const MAX_TRACKED = 30;
 
 const STAGES = Object.keys(STAGE_LABELS) as FlightStage[];
 
-export function sanitizeTracks(raw: unknown): Record<string, FlightTrack> {
+export function sanitizeTracks(raw: unknown, now: number): Record<string, FlightTrack> {
   const out: Record<string, FlightTrack> = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   let n = 0;
@@ -282,8 +321,9 @@ export function sanitizeTracks(raw: unknown): Record<string, FlightTrack> {
         changes.push({ stage: s["stage"] as FlightStage, at: s["at"] });
       }
     }
-    if (changes.length > 0) {
-      out[key] = { changes: changes.slice(-MAX_STAGE_CHANGES) };
+    const track = freshTrack({ changes: changes.slice(-MAX_STAGE_CHANGES) }, now);
+    if (changes.length > 0 && track) {
+      out[key] = track;
       n += 1;
     }
   }
@@ -293,7 +333,7 @@ export function sanitizeTracks(raw: unknown): Record<string, FlightTrack> {
 export function loadTracks(): Record<string, FlightTrack> {
   try {
     const raw = localStorage.getItem(FLIGHT_STAGES_KEY);
-    return raw ? sanitizeTracks(JSON.parse(raw) as unknown) : {};
+    return raw ? sanitizeTracks(JSON.parse(raw) as unknown, Date.now()) : {};
   } catch {
     return {};
   }

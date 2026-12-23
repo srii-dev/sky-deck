@@ -158,6 +158,62 @@ describe("saving to the account", () => {
     ]);
   });
 
+  /** The watchlist table with its 50-item trigger, which counts before it looks for an existing row. */
+  function fullTable(saved: string[]) {
+    const rows = new Map(saved.map((key) => [key, "old label"]));
+    const answer = (error: unknown, data: unknown = null) => Promise.resolve({ data, error });
+    const sb = {
+      from: () => ({
+        upsert(items: { key: string; label: string }[]) {
+          const next = new Map(rows);
+          for (const i of items) {
+            if (next.size >= 50)
+              return answer({ code: "23514", message: "watchlist is full (50 items)" });
+            next.set(i.key, i.label);
+          }
+          for (const [k, v] of next) rows.set(k, v);
+          return answer(null);
+        },
+        select: () =>
+          answer(
+            null,
+            [...rows.keys()].map((key) => ({ kind: "flight", key })),
+          ),
+        update: (v: { label: string }) => ({
+          eq: (_kind: string, kind: string) => ({
+            eq(_key: string, key: string) {
+              if (kind === "flight" && rows.has(key)) rows.set(key, v.label);
+              return answer(null);
+            },
+          }),
+        }),
+      }),
+    };
+    return { sb: sb as unknown as SupabaseClient, rows };
+  }
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `TST${i}`);
+  const item = (key: string) => ({ kind: "flight" as const, key, label: "new label", addedAt: 1 });
+
+  it("saves an item the account already has when the account is full", async () => {
+    const { sb, rows } = fullTable(names(50));
+    expect(await upsertWatchItems(sb, "u1", [item("TST7")])).toBe(true);
+    expect(rows.get("TST7")).toBe("new label");
+    expect(rows.size).toBe(50);
+  });
+
+  it("saves a new item and one the account has when that fills the last place", async () => {
+    const { sb, rows } = fullTable(names(49));
+    expect(await upsertWatchItems(sb, "u1", [item("NEW1"), item("TST7")])).toBe(true);
+    expect(rows.size).toBe(50);
+    expect(rows.get("TST7")).toBe("new label");
+  });
+
+  it("still reports a new item that does not fit", async () => {
+    const { sb, rows } = fullTable(names(50));
+    expect(await upsertWatchItems(sb, "u1", [item("NEW1")])).toBe(false);
+    expect(rows.has("NEW1")).toBe(false);
+  });
+
   it("upserts recent flights for the user, one row per airframe", async () => {
     const { sb, log } = fakeSb({});
     await upsertRecentFlights(sb, "u1", [
