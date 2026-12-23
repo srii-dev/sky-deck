@@ -13,6 +13,7 @@ import {
   type RuleEvent,
   type RuleState,
 } from "./alert-rules";
+import { cleanQuietWindow, isQuietInZone, type QuietWindow } from "./quiet-hours";
 import { isGoneStatus, isValidSubscription, type PushSubscriptionKeys } from "./web-push";
 
 /*
@@ -73,6 +74,8 @@ export interface PlannedRule {
   /** user id + ":" + rule id, so rules of different users never share state. */
   rule: AlertRule;
   circleKey: string;
+  /** Quiet hours of the browser that saved the rule: matches are learned, but nothing is sent. */
+  quiet: QuietWindow | null;
 }
 
 export interface PushPlan {
@@ -151,6 +154,7 @@ export function planPushCheck(
     rules.push({
       userId: row.user_id,
       circleKey: circle.key,
+      quiet: cleanQuietWindow((row.conditions as { quiet?: unknown }).quiet),
       rule: {
         id: pushRuleKey(row.user_id, ruleId),
         name: name.slice(0, MAX_RULE_NAME) || "Alert rule",
@@ -174,6 +178,8 @@ function toRuleAircraft(a: Aircraft): RuleAircraft {
     lon: a.lon,
     altFt: a.altFt,
     onGround: a.onGround,
+    gs: a.gs,
+    track: a.track,
     squawk: a.squawk,
     military: a.military,
     seenPos: a.seenPos,
@@ -190,16 +196,18 @@ export interface PushEvent extends RuleEvent {
  * Run the rules over the loaded circles. A circle that failed to load (absent from `feeds`) keeps its rules'
  * previous matches, so a provider hiccup neither alerts again for every aircraft nor forgets them. A rule whose
  * circle has not loaded yet has no matches, so its first loaded check only learns.
+ * In a rule's quiet hours its matches are learned but raise nothing, so the end of the night sends no burst.
  */
 export function evaluatePushRules(
   state: RuleState,
   plan: Pick<PushPlan, "rules">,
   feeds: ReadonlyMap<string, readonly Aircraft[]>,
   now: number,
-): { events: PushEvent[]; state: RuleState } {
+): { events: PushEvent[]; state: RuleState; held: number } {
   const matching = new Map<string, Set<string>>();
   let lastAlert = state.lastAlert;
   const events: PushEvent[] = [];
+  let held = 0;
   const byCircle = new Map<string, PlannedRule[]>();
   for (const r of plan.rules) {
     const list = byCircle.get(r.circleKey) ?? [];
@@ -225,18 +233,25 @@ export function evaluatePushRules(
     );
     lastAlert = r.state.lastAlert;
     for (const [id, set] of r.state.matching) matching.set(id, set);
-    const owner = new Map(planned.map((p) => [p.rule.id, p.userId]));
+    const byId = new Map(planned.map((p) => [p.rule.id, p]));
     for (const e of r.events) {
+      const quiet = byId.get(e.ruleId)?.quiet;
+      if (quiet && isQuietInZone(quiet, now)) {
+        held += 1;
+        // Nobody was told, so the aircraft may alert when it comes back after the quiet hours.
+        if (e.hex) lastAlert.delete(e.ruleId + ":" + e.hex);
+        continue;
+      }
       const a = e.hex ? where.get(e.hex) : undefined;
       events.push({
         ...e,
-        userId: owner.get(e.ruleId) ?? "",
+        userId: byId.get(e.ruleId)?.userId ?? "",
         lat: a ? a.lat : null,
         lon: a ? a.lon : null,
       });
     }
   }
-  return { events, state: { matching, lastAlert } };
+  return { events, state: { matching, lastAlert }, held };
 }
 
 export interface PushMessage {
@@ -384,6 +399,8 @@ export interface PushCheckReport {
   circlesFailed: number;
   skipped: number;
   events: number;
+  /** Alerts not sent because of quiet hours. */
+  held: number;
   sent: number;
   failed: number;
   removed: number;
@@ -404,6 +421,7 @@ export async function runPushCheck(
     circlesFailed: 0,
     skipped: plan.skipped,
     events: 0,
+    held: 0,
     sent: 0,
     failed: 0,
     removed: 0,
@@ -433,6 +451,7 @@ export async function runPushCheck(
 
   const result = evaluatePushRules(state, plan, feeds, deps.now());
   report.events = result.events.length;
+  report.held = result.held;
   let budget = MAX_PUSH_SENDS;
   const retry = new Set<string>();
   const delivered = new Set<string>();

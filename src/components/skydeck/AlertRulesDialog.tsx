@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { MapPin, Trash2, Wand2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Home, Loader2, MapPin, Trash2, Wand2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toRuleAircraft } from "@/hooks/use-alert-rules";
 import type { PushAlertsApi } from "@/hooks/use-push-alerts";
 import type { Aircraft } from "@/lib/aircraft";
@@ -22,14 +23,17 @@ import { parseRuleText, type PlaceResolver } from "@/lib/alert-rule-parser";
 import type { RuleDraft } from "@/lib/alert-rule-draft";
 import {
   countMatches,
+  DEFAULT_APPROACH,
   describeConditions,
   hasConditions,
   isPushEligible,
   MAX_ALERT_RULES,
+  overheadConditions,
   PUSH_MAX_AREA_NM,
   type AlertRule,
   type RuleConditions,
 } from "@/lib/alert-rules";
+import { locate } from "@/lib/geolocate";
 import { returnFocus } from "@/lib/return-focus";
 
 /* Alert rules (Phase 10b to 10e): a plain-English box, hand-set conditions, an area drawn on the map, and the list. */
@@ -52,6 +56,8 @@ interface Props {
   parseNote: string[] | null;
   onParseNote: (notes: string[] | null) => void;
   push: PushAlertsApi;
+  /** The middle of the map, or null before the map exists: a place for an overhead rule without sharing a location. */
+  mapCentre: { lat: number; lon: number } | null;
 }
 
 const PUSH_NOTES: Record<PushAlertsApi["status"], string> = {
@@ -97,6 +103,108 @@ function PushSection({ push }: { push: PushAlertsApi }) {
   );
 }
 
+/** How close "overhead" is. At cruise height 2 nm away is still high in the sky. */
+const OVERHEAD_NM = [1, 2, 5];
+
+/** Fills the draft with a "planes about to pass over this place" rule (Phase 24r). */
+function OverheadSection({
+  mapCentre,
+  onConditions,
+}: {
+  mapCentre: Props["mapCentre"];
+  onConditions: (c: RuleConditions) => void;
+}) {
+  const [withinNm, setWithinNm] = useState(DEFAULT_APPROACH.withinNm);
+  const [heavyOnly, setHeavyOnly] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fill = (place: { lat: number; lon: number }, label: string) => {
+    setError(null);
+    // Three decimals is about 100 m: close enough for this, and no more exact than it needs to be.
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    const c = overheadConditions(
+      { lat: round(place.lat), lon: round(place.lon), label },
+      { ...DEFAULT_APPROACH, withinNm },
+    );
+    onConditions(heavyOnly ? { ...c, kinds: ["widebody"] } : c);
+  };
+  const fillMyLocation = async () => {
+    setLocating(true);
+    try {
+      fill(await locate(), "my home");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not get your location.");
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  return (
+    <section
+      className="space-y-2 rounded-md border border-border/60 p-3"
+      aria-label="Planes over my home"
+    >
+      <h3 className="hud-label">Planes over my home</h3>
+      <p className="text-xs text-muted-foreground">
+        A message a few minutes before an aircraft passes over, worked out from its present track
+        and speed. It is an estimate: an aircraft that turns can miss you.
+      </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <div className="flex items-center gap-2">
+          <span aria-hidden>Within</span>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={String(withinNm)}
+            onValueChange={(v) => v && setWithinNm(Number(v))}
+            aria-label="How close they pass"
+            className="gap-1"
+          >
+            {OVERHEAD_NM.map((n) => (
+              <ToggleGroupItem key={n} value={String(n)} className="h-9 px-3">
+                {n} nm
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+        <label className="flex min-h-6 items-center gap-2">
+          <Checkbox checked={heavyOnly} onCheckedChange={(v) => setHeavyOnly(v === true)} />
+          Heavy jets only
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={locating}
+          onClick={() => void fillMyLocation()}
+        >
+          {locating ? <Loader2 className="animate-spin" /> : <Home />} Use my location
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!mapCentre}
+          onClick={() => mapCentre && fill(mapCentre, "this place")}
+        >
+          <MapPin /> Use the middle of the map
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-warning">
+          {error}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        This fills in the conditions below; press Create rule to keep it. The place, rounded to
+        about 100 m, is kept with the rule in this browser, and in your account only if alerts while
+        SkyDeck is closed are on.
+      </p>
+    </section>
+  );
+}
+
 function numberOrUndefined(v: string): number | undefined {
   const t = v.trim();
   if (t === "") return undefined;
@@ -108,6 +216,8 @@ export function AlertRulesDialog(p: Props) {
   const c = p.draft.conditions;
   const set = (patch: Partial<RuleConditions>) => {
     const next: RuleConditions = { ...c, ...patch };
+    // Passing overhead only means something with a place.
+    if (!next.area) delete next.approach;
     // Remove keys that were cleared.
     for (const k of Object.keys(next) as (keyof RuleConditions)[]) {
       if (next[k] === undefined || (Array.isArray(next[k]) && (next[k] as unknown[]).length === 0))
@@ -173,6 +283,14 @@ export function AlertRulesDialog(p: Props) {
             </ul>
           )}
         </section>
+
+        <OverheadSection
+          mapCentre={p.mapCentre}
+          onConditions={(conditions) => {
+            p.onParseNote(null);
+            p.onDraft({ ...p.draft, name: "", conditions });
+          }}
+        />
 
         <section
           className="space-y-3 rounded-md border border-border/60 p-3"
@@ -258,7 +376,9 @@ export function AlertRulesDialog(p: Props) {
             {c.area ? (
               <>
                 <span>
-                  Within {c.area.radiusNm} nm of {c.area.label}
+                  {c.approach
+                    ? `About to pass within ${c.approach.withinNm} nm of ${c.area.label} (next ${c.approach.minutes} min)`
+                    : `Within ${c.area.radiusNm} nm of ${c.area.label}`}
                 </span>
                 <Button variant="ghost" size="sm" onClick={() => set({ area: undefined })}>
                   Remove area

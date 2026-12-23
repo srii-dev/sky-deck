@@ -55,6 +55,7 @@ import { CollectionDialog } from "@/components/skydeck/CollectionDialog";
 import { useCollection } from "@/hooks/use-collection";
 import { ReplayBar } from "@/components/skydeck/ReplayBar";
 import { AlertRulesDialog } from "@/components/skydeck/AlertRulesDialog";
+import type { AlertArea, RuleConditions } from "@/lib/alert-rules";
 import { EMPTY_DRAFT, type RuleDraft } from "@/lib/alert-rule-draft";
 import type { AlertAreaDrawing } from "@/components/skydeck/alert-area-layers";
 import { useAlertRules } from "@/hooks/use-alert-rules";
@@ -91,7 +92,13 @@ import { mapActionFromSearch, webApplicationJsonLd, withoutMapAction } from "@/l
 import { COLOR_MODE_KEY, normalizeColorMode, type ColorMode } from "@/lib/airline-colors";
 import { embedCode, isEmbed } from "@/lib/embed";
 import { useNotifyPrefs } from "@/hooks/use-notify-prefs";
+import { useQuietHours } from "@/hooks/use-quiet-hours";
 import { sunTimes } from "@/lib/sun";
+
+/** The circle to draw for a rule: for an overhead rule how close it must pass, not how far out it looks. */
+function drawnArea(c: RuleConditions): AlertArea | undefined {
+  return c.area && c.approach ? { ...c.area, radiusNm: c.approach.withinNm } : c.area;
+}
 
 const FlightMap = lazy(() => import("@/components/skydeck/FlightMap"));
 /** The dialog fade-in (components/ui/dialog.tsx, duration-200) plus a frame or two. */
@@ -241,6 +248,8 @@ function SkyDeck() {
   const alertsActive = alertsOn && !embed;
   // Which kinds of in-app messages may appear (Phase 22i).
   const notify = useNotifyPrefs();
+  // Quiet hours (Phase 24m): messages wait during the visitor's chosen hours.
+  const { quiet, setQuiet, hold } = useQuietHours();
   const [smoothMotion, setSmoothMotion] = useFlagPref(STORAGE_KEYS.smoothMotion, true);
   const [motionDelaySec, setMotionDelaySec] = useState<number | null>(null);
   const [selectedMotion, setSelectedMotion] = useState<{ hex: string; m: MotionState } | null>(
@@ -717,12 +726,14 @@ function SkyDeck() {
     watch: personal.watch,
     alertsOn: alertsActive && notify.prefs.stages,
     onShow: (hex) => onSelect(hex),
+    hold,
   });
   // Alert rules (Phase 10): conditions checked against every update, an area drawn on the map.
   const alertRules = useAlertRules({
     aircraft: feed.aircraft,
     enabled: alertsActive && notify.prefs.rules,
     onShow: (hex) => onSelect(hex),
+    hold,
   });
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesEverOpened, setRulesEverOpened] = useState(false);
@@ -735,6 +746,7 @@ function SkyDeck() {
     authStatus: auth.status,
     userId: auth.userId,
     rules: alertRules.rules,
+    quiet,
   });
   const [ruleDraft, setRuleDraft] = useState<RuleDraft>(EMPTY_DRAFT);
   const [parseNote, setParseNote] = useState<string[] | null>(null);
@@ -788,11 +800,11 @@ function SkyDeck() {
   const alertAreas = useMemo<AlertAreaDrawing[]>(() => {
     const list: AlertAreaDrawing[] = alertRules.rules
       .filter((r) => r.enabled && r.conditions.area)
-      .map((r) => ({ id: r.id, area: r.conditions.area! }));
-    if (ruleDraft.conditions.area)
-      list.push({ id: "draft", area: ruleDraft.conditions.area, preview: true });
+      .map((r) => ({ id: r.id, area: drawnArea(r.conditions)! }));
+    const draft = drawnArea(ruleDraft.conditions);
+    if (draft) list.push({ id: "draft", area: draft, preview: true });
     return list;
-  }, [alertRules.rules, ruleDraft.conditions.area]);
+  }, [alertRules.rules, ruleDraft.conditions]);
   // Session replay (Phase 9a): record every update, play back on request.
   const replay = useReplay(feed.aircraft, feed.fetchedAt);
   // An old link, or an aircraft that landed: say so and let go of it. Not during a replay, which can still show it.
@@ -805,9 +817,10 @@ function SkyDeck() {
     watch: personal.watch,
     enabled: alertsActive && notify.prefs.watch,
     onShow: (hex) => onSelect(hex),
+    hold,
   });
   // Types and registrations the visitor has opened, achievements and daily challenges (Phase 13).
-  const collection = useCollection(selected, notify.prefs.achievements && !embed);
+  const collection = useCollection(selected, notify.prefs.achievements && !embed, hold);
   const selectedHexForRecent = selected?.hex ?? null;
   useEffect(() => {
     if (!selected || selected.hex.startsWith("mock-")) return;
@@ -1339,6 +1352,8 @@ function SkyDeck() {
         onColorBy={chooseColorBy}
         notify={notify.prefs}
         onNotify={notify.set}
+        quiet={quiet}
+        onQuiet={setQuiet}
         onCopyEmbed={copyEmbed}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenCredits={() => setCreditsOpen(true)}
@@ -1434,6 +1449,7 @@ function SkyDeck() {
         parseNote={parseNote}
         onParseNote={setParseNote}
         push={pushAlerts}
+        mapCentre={currentView ? { lat: currentView.lat, lon: currentView.lon } : null}
       />
       <AccountDialog
         open={accountOpen}

@@ -22,6 +22,8 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Quiet hours (Phase 24m): Settings has a daily window, in local time, in which alert messages wait; when it ends the page says once how many it held back. An emergency squawk of a watched item still shows. Closed-page alerts are held back in the same hours: the window and the time zone travel inside each copied rule, so no database change is needed. No digest emails (there is no email service).
+- Overhead alerts (Phase 24r): Alert rules has a Planes over my home setup, and plain English understands "passing over JFK". The rule matches an aircraft whose present track and speed take it within 1, 2 or 5 nm of the place in the next 5 minutes, and works while the page is closed too. The place is rounded to about 100 m and kept with the rule.
 - Aircraft panel: the squawk cell names the common non-emergency codes next to the code (1200 VFR North America, 7000 VFR Europe, 2000 no code assigned yet).
 - Airline names (operator display and filter): about 50 more ICAO designators (regional, low-cost, Middle East, Asian, African and cargo carriers) and a test that every designator is three capital letters with a name.
 - Press kit screenshots (Phase 23h): `/press` now lists four pictures (banner, desktop map, satellite map, phone map) in `public/press/`, copies of the README images with invented test aircraft. The test checks that every picture path the page prints is a real file.

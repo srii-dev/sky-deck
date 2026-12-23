@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AuthStatus } from "@/hooks/use-auth";
 import type { AlertRule } from "@/lib/alert-rules";
+import { localTimeZone, quietWindow, type QuietHours } from "@/lib/quiet-hours";
 import {
   clearPushRules,
   currentSubscription,
@@ -42,8 +43,10 @@ export function usePushAlerts(opts: {
   authStatus: AuthStatus;
   userId: string | null;
   rules: readonly AlertRule[];
+  /** Saved with the rules, so the server holds alerts back in the same hours. */
+  quiet?: QuietHours | undefined;
 }): PushAlertsApi {
-  const { active, authStatus, userId, rules } = opts;
+  const { active, authStatus, userId, rules, quiet } = opts;
   const [status, setStatus] = useState<PushStatus>("loading");
   const [error, setError] = useState<string | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
@@ -88,12 +91,17 @@ export function usePushAlerts(opts: {
     const t = setTimeout(() => {
       void getSupabase().then(async (sb) => {
         if (!sb) return;
-        const ok = await syncPushRules(sb, userId, rulesRef.current);
+        const ok = await syncPushRules(
+          sb,
+          userId,
+          rulesRef.current,
+          quiet ? quietWindow(quiet, localTimeZone()) : null,
+        );
         setError(ok ? null : "Could not save your rules for closed-page alerts. Try again later.");
       });
     }, SYNC_DELAY_MS);
     return () => clearTimeout(t);
-  }, [status, userId, rules]);
+  }, [status, userId, rules, quiet]);
 
   const enable = useCallback(async () => {
     if (!publicKey || !userId) return;

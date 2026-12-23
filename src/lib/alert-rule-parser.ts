@@ -1,5 +1,12 @@
 import type { AircraftKind } from "./aircraft-kind";
-import { describeConditions, hasConditions, MAX_AREA_NM, type RuleConditions } from "./alert-rules";
+import {
+  DEFAULT_APPROACH,
+  describeConditions,
+  hasConditions,
+  MAX_AREA_NM,
+  overheadConditions,
+  type RuleConditions,
+} from "./alert-rules";
 
 /*
  * Plain-English alert rules (Phase 10e): "tell me about a heavy jet below 5,000 ft within 40 nm of JFK" becomes a
@@ -436,6 +443,33 @@ export function parseRuleText(text: string, resolve: PlaceResolver): ParsedRule 
       understood.push("in the air");
       mark(i, i + 1, i + 2);
       i += 2;
+      continue;
+    }
+
+    // About to pass over a place: "passing over JFK", "overhead heathrow".
+    if (t === "overhead" || (t === "passing" && (next === "over" || next === "overhead"))) {
+      const from = t === "overhead" ? i + 1 : i + 2;
+      const words: string[] = [];
+      let k = from;
+      while (k < tokens.length && !isConditionStart(tokens[k] ?? "")) {
+        words.push(tokens[k] ?? "");
+        k += 1;
+      }
+      const place = words.length > 0 ? resolve(words.join(" ")) : null;
+      if (place) {
+        Object.assign(c, overheadConditions(place, DEFAULT_APPROACH));
+        understood.push("about to pass over " + place.label);
+      } else {
+        errors.push(
+          words.length > 0
+            ? 'I could not find the place "' +
+                words.join(" ") +
+                '". Try an airport code such as JFK.'
+            : "Say which place, for example passing over JFK, or use Planes over my home below.",
+        );
+      }
+      for (let m = i; m < k; m++) mark(m);
+      i = k - 1;
       continue;
     }
 
