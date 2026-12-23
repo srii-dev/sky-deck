@@ -249,7 +249,9 @@ export function SettingsDialog(p: SettingsProps) {
           )}
           <p className="text-xs text-muted-foreground">
             In your local time. The page says how many messages it held back when quiet hours end.
-            Alerts while SkyDeck is closed are held back in the same hours and are not sent later.
+            Alerts while SkyDeck is closed are held back in the same hours, emergency squawks too,
+            and are not sent later. If you use them in more than one browser, the hours of the
+            browser that saved last count for your whole account.
           </p>
         </Section>
 
