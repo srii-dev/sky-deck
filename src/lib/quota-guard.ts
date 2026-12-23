@@ -28,8 +28,8 @@ const HOUR = 3_600_000;
 
 /**
  * The adsb.lol free key (published limits: 20 per 30 s, 120 per minute, 300 per hour, 1,000 per day, 5,000 per week,
- * 30,000 per month), kept at about 85% so requests the app does not count (routes and search made outside the feed
- * object) and clock differences never push it over.
+ * 30,000 per month), kept at about 85% so clock differences and requests the app does not count (a feed load made
+ * outside the feed object when that object fails) never push it over.
  * shortcut: fixed to the free key; a paid key needs its own numbers, change them here.
  */
 export const ADSBLOL_FREE_LIMITS: QuotaLimits = {
@@ -42,6 +42,20 @@ export const ADSBLOL_FREE_LIMITS: QuotaLimits = {
   perWeek: 4250,
   perMonth: 25_500,
 };
+
+/**
+ * A part of the allowance for one kind of request, on top of the full limits. Only the hour and the calendar windows:
+ * in the short ones a small part would be too few for a single search (up to three requests).
+ */
+export function shareOfLimits(limits: QuotaLimits, share: number): QuotaLimits {
+  const part = (n: number) => Math.floor(n * share);
+  return {
+    sliding: limits.sliding.filter((w) => w.ms >= HOUR).map((w) => ({ ...w, max: part(w.max) })),
+    perDay: part(limits.perDay),
+    perWeek: part(limits.perWeek),
+    perMonth: part(limits.perMonth),
+  };
+}
 
 /**
  * Requests kept back from refreshes of tiles that already have a copy, in every window: enough for one new view

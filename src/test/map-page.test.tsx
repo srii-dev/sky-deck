@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import type { FlightMapProps } from "@/components/skydeck/FlightMap";
 import { POLL_MS } from "@/hooks/use-aircraft-feed";
 import { getAircraftFeed, searchAircraft } from "@/lib/adsb.functions";
+import { FOLLOW_POLL_MS } from "@/lib/selected-lookup";
 import type { Aircraft } from "@/lib/aircraft";
 import { Route } from "@/routes/index";
 
@@ -109,7 +110,7 @@ async function open(address = "/") {
 
 it("lets go of an aircraft from an old link, says so, and drops it from the address", async () => {
   await open("/?hex=eee555");
-  expect(search).toHaveBeenCalledWith({ data: { q: "eee555" } });
+  expect(search).toHaveBeenCalledWith({ data: { q: "eee555", follow: true } });
   expect(h.map.selectedHex).toBeNull();
   expect(vi.mocked(toast).mock.calls).toEqual([
     ["Aircraft EEE555 is not sending a position right now, so it is no longer selected."],
@@ -120,7 +121,7 @@ it("lets go of an aircraft from an old link, says so, and drops it from the addr
 it("keeps the aircraft from a link while the lookup fails", async () => {
   search.mockResolvedValue({ aircraft: [], busy: true, error: "Search unavailable right now" });
   await open("/?hex=eee555");
-  await tick(POLL_MS * 2);
+  await tick(FOLLOW_POLL_MS * 2);
   expect(search.mock.calls.length).toBeGreaterThan(1);
   expect(h.map.selectedHex).toBe("eee555");
   expect(toast).not.toHaveBeenCalled();

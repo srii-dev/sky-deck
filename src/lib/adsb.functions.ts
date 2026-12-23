@@ -7,11 +7,10 @@ import {
   type FlightRoute,
   type RouteAirport,
 } from "./aircraft";
-import { getJson, searchAircraftSources, snapFeedCircle, type SearchResult } from "./adsb-sources";
+import { getJson, snapFeedCircle } from "./adsb-sources";
 import { createKeyedLimiter, visitorKey } from "./rate-limit";
 import { prune, type CacheEntry } from "./request-control";
-import { createSearchCache } from "./search-cache";
-import { loadFeedShared } from "./feed-hub.server";
+import { loadFeedShared, searchShared } from "./feed-hub.server";
 
 /*
  * Server-side proxy for free community ADS-B sources.
@@ -40,12 +39,11 @@ const feedInput = z.object({
 // with up to 6 tiles, each tile its own call (about 50 a minute); the rest is headroom for panning and zooming,
 // which refresh at once, and a second tab.
 const feedLimiter = createKeyedLimiter({ max: 240, windowMs: 60_000 });
-// Following a selected aircraft outside the feed searches its hex every poll (cached 5 s), so this is not 12.
+// Following a selected aircraft outside the feed is two of these a minute (FOLLOW_POLL_MS in use-aircraft-feed.ts).
 const searchLimiter = createKeyedLimiter({ max: 30, windowMs: 60_000 });
 // Only lookups that are not in the cache count. A full watchlist asks for up to 50 routes at once when the page loads;
 // the rest is headroom for clicking through many aircraft quickly.
 const routeLimiter = createKeyedLimiter({ max: 120, windowMs: 60_000 });
-const searchCache = createSearchCache<SearchResult>();
 
 export const getAircraftFeed = createServerFn({ method: "GET" })
   .validator((d: unknown) => feedInput.parse(d))
@@ -65,22 +63,22 @@ export const getAircraftFeed = createServerFn({ method: "GET" })
     return loadFeedShared(lat, lon, radiusNm);
   });
 
-const searchInput = z.object({ q: z.string().trim().min(2).max(12) });
+const searchInput = z.object({
+  q: z.string().trim().min(2).max(12),
+  /** The page asks again and again about its selected aircraft, by hex: cheaper, and under its own cap. */
+  follow: z.boolean().optional(),
+});
 
 export const searchAircraft = createServerFn({ method: "GET" })
   .validator((d: unknown) => searchInput.parse(d))
   .handler(async ({ data }) => {
     const q = data.q.toUpperCase().replace(/[^A-Z0-9-]/g, "");
-    const now = Date.now();
-    const hit = searchCache.get(q, now);
-    if (hit) return hit;
-    if (!searchLimiter.allow(visitorKey(getRequestHeader), now).ok) {
+    if (!searchLimiter.allow(visitorKey(getRequestHeader), Date.now()).ok) {
       setResponseHeader("Cache-Control", "no-store");
       return { aircraft: [], error: "Too many searches. Wait a moment.", busy: true };
     }
-    const result = await searchAircraftSources(q);
-    searchCache.set(q, result, Date.now());
-    return result;
+    // Through the shared FeedHub object when deployed: one cache and one key allowance for the map and all lookups.
+    return searchShared(q, data.follow && /^[0-9A-F]{6}$/.test(q) ? "follow" : "search");
   });
 
 const routeInput = z.object({ callsign: z.string().trim().min(3).max(10) });
