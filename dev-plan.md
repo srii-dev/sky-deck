@@ -438,12 +438,12 @@ Ideas for after the first public release. Not researched, not scheduled. Anythin
 | 24j | Open-ended aviation chat assistant | Needs grounding and a bigger AI budget. |
 | 24k | Non-US weather, charts and airspace | The release sources are mostly US. |
 | 24l | Lightning layer from GOES GLM (if not done in 7d) |  |
-| 24m | Quiet hours and digest emails for alerts |  |
+| 24m | **Quiet hours built in Phase 24, digest emails not:** a daily window in Settings holds alert messages back in the page (emergency squawks of watched items still show) and closed-page alerts on the server; the page says how many it held back. Quiet hours and digest emails for alerts | Digest emails need an email service (an account and a secret). |
 | 24n | Airframe and airline pages | A page per registration (photos, incidents, recent flights) and per airline (fleet, routes) |  |
 | 24o | Departures and arrivals boards | Airport boards with scheduled times | Needs a schedule source (see 24c). |
 | 24p | Arrival and delay predictions | Estimated arrival time and delay trends from stored history | Needs the 30-day history (9b). |
 | 24q | AR "planes overhead" | Point a phone at the sky to identify aircraft | Needs device sensors and careful accuracy notes. |
-| 24r | Overhead alerts | "A heavy jet will pass over your home" notifications | Needs web push (10f) and a saved location. |
+| 24r | **Built in Phase 24:** an alert rule condition for an aircraft whose present track and speed take it close to a place in the next 5 minutes, with a Planes over my home setup. Overhead alerts, "A heavy jet will pass over your home" | Straight-line estimate. Checked with invented aircraft only; closed-page delivery waits for 10f to be switched on. |
 | 24s | Statistics pages | Busiest airports, most common types, records | Needs stored history. |
 | 24t | Aircraft type encyclopedia | Type pages with specifications and photos | Needs an open source with a clear licence. |
 | 24u | Chat bot and calendar integrations | Discord or Telegram alerts, calendar feeds for watched flights |  |

@@ -1,6 +1,7 @@
 /*
  * "My location" (Phase 22c). The browser asks the user for permission; the position is used only to
- * move the map, is never sent anywhere and is not stored.
+ * move the map, is never sent anywhere and is not stored. The one exception is an overhead alert the visitor sets up for
+ * their location (AlertRulesDialog): that place is kept as part of the rule.
  */
 
 export interface Position {

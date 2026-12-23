@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
+import type { HoldMessage } from "@/hooks/use-quiet-hours";
 import type { Aircraft } from "@/lib/aircraft";
 import { currentAirportList, isLargeLoaded, loadLargeAirports } from "@/lib/airport-list";
 import {
@@ -22,11 +23,15 @@ export function useWatchAlerts(opts: {
   watch: readonly WatchItem[];
   enabled: boolean;
   onShow: (hex: string) => void;
+  /** Quiet hours: true keeps the message back. Emergencies are shown anyway. */
+  hold?: HoldMessage | undefined;
 }) {
   const { aircraft, watch, enabled, onShow } = opts;
   const stateRef = useRef<AlertState>(newAlertState());
   const onShowRef = useRef(onShow);
   onShowRef.current = onShow;
+  const holdRef = useRef(opts.hold);
+  holdRef.current = opts.hold;
 
   const airportKeys = useMemo(
     () => watch.filter((w) => w.kind === "airport").map((w) => w.key),
@@ -53,7 +58,8 @@ export function useWatchAlerts(opts: {
       const show = { label: "Show", onClick: () => onShowRef.current(e.hex) };
       if (e.kind === "emergency")
         toast.error(e.title, { description: e.detail, action: show, duration: 15_000 });
-      else toast(e.title, { description: e.detail, action: show, duration: 8000 });
+      else if (!holdRef.current?.())
+        toast(e.title, { description: e.detail, action: show, duration: 8000 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aircraft, enabled]);

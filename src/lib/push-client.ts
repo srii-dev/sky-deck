@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isPushEligible, type AlertRule } from "./alert-rules";
+import type { QuietWindow } from "./quiet-hours";
 
 /*
  * The browser side of closed-page alerts (Phase 10f). A signed-in visitor switches them on in the Alert rules
@@ -19,7 +20,8 @@ export interface PushKeys {
 export interface PushRuleRow {
   rule_id: string;
   name: string;
-  conditions: AlertRule["conditions"];
+  /** The rule's conditions, plus this browser's quiet hours while they are on (Phase 24m). */
+  conditions: AlertRule["conditions"] & { quiet?: QuietWindow };
   enabled: boolean;
 }
 
@@ -190,10 +192,18 @@ export async function deleteSubscription(sb: SupabaseClient, endpoint: string): 
 }
 
 /** The rows to keep for a set of rules: only rules with an area the closed-page check can watch. */
-export function pushRuleRows(rules: readonly AlertRule[]): PushRuleRow[] {
+export function pushRuleRows(
+  rules: readonly AlertRule[],
+  quiet: QuietWindow | null = null,
+): PushRuleRow[] {
   return rules
     .filter((r) => isPushEligible(r.conditions))
-    .map((r) => ({ rule_id: r.id, name: r.name, conditions: r.conditions, enabled: r.enabled }));
+    .map((r) => ({
+      rule_id: r.id,
+      name: r.name,
+      conditions: quiet ? { ...r.conditions, quiet } : r.conditions,
+      enabled: r.enabled,
+    }));
 }
 
 /** Stable text of a JSON value: object keys sorted, so the order the database returns them in does not matter. */
@@ -226,9 +236,10 @@ export async function syncPushRules(
   sb: SupabaseClient,
   userId: string,
   rules: readonly AlertRule[],
+  quiet: QuietWindow | null = null,
 ): Promise<boolean> {
   try {
-    const want = pushRuleRows(rules);
+    const want = pushRuleRows(rules, quiet);
     const { data, error } = await sb.from("push_rules").select("rule_id,name,conditions,enabled");
     if (error) return false;
     const rows = (data ?? []) as (Partial<PushRuleRow> & { rule_id: string })[];

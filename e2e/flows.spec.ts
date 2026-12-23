@@ -446,6 +446,44 @@ test("alert rules: plain English and the form both make rules that fit the stub 
   await expect(yours.getByRole("listitem").nth(1)).toContainText("1 matching now");
 });
 
+test("alert rules: planes over my home makes a rule from the device's location", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 40.123456, longitude: -73.987654 });
+  await openMap(page);
+  await page.getByRole("button", { name: "Watchlist", exact: true }).click();
+  await page.getByRole("button", { name: /^Alert rules/ }).click();
+  const rules = page.getByRole("dialog", { name: "Alert rules" });
+  const home = rules.getByRole("region", { name: "Planes over my home" });
+  await home.getByRole("radio", { name: "5 nm" }).click();
+  await home.getByRole("button", { name: "Use my location" }).click();
+  await expect(rules.getByRole("region", { name: "Rule conditions" })).toContainText(
+    "About to pass within 5 nm of my home (next 5 min)",
+  );
+  await rules.getByRole("button", { name: "Create rule" }).click();
+  await expect(rules.getByRole("region", { name: "Your rules" })).toContainText(
+    "about to pass within 5 nm of my home",
+  );
+  // About 100 m is all the rule keeps of the location.
+  const area = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("skydeck:alert-rules") ?? "[]")[0].conditions.area,
+  );
+  expect([area.lat, area.lon]).toEqual([40.123, -73.988]);
+});
+
+test("quiet hours: the switch shows the times and both are remembered", async ({ page }) => {
+  await openMap(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("switch", { name: /Hold messages back at night/ }).click();
+  await settings.getByLabel("From").fill("21:30");
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("skydeck:quiet-hours")))
+    .toBe(JSON.stringify({ on: true, from: 1290, to: 420 }));
+});
+
 /** Must match SUPABASE_URL in playwright.config.ts. */
 const SUPABASE = "https://stub.supabase.test";
 const PUSH_ENDPOINT = "https://fcm.googleapis.com/fcm/send/e2e-browser";
