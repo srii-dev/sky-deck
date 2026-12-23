@@ -42,6 +42,7 @@ import {
 } from "@/components/skydeck/map-config";
 import type { GlideStatus } from "@/components/skydeck/FlightMap";
 import { useAircraftFeed } from "@/hooks/use-aircraft-feed";
+import { useLostSelection } from "@/hooks/use-lost-selection";
 import { useFlagPref } from "@/hooks/use-flag-pref";
 import { useFlag } from "@/hooks/use-flag";
 import { useAfterPaint } from "@/hooks/use-after-paint";
@@ -794,6 +795,11 @@ function SkyDeck() {
   }, [alertRules.rules, ruleDraft.conditions.area]);
   // Session replay (Phase 9a): record every update, play back on request.
   const replay = useReplay(feed.aircraft, feed.fetchedAt);
+  // An old link, or an aircraft that landed: say so and let go of it. Not during a replay, which can still show it.
+  useLostSelection(selectedHex, selected, !!replay.source, (name) => {
+    onSelect(null);
+    if (!embed) toast(name + " is not sending a position right now, so it is no longer selected.");
+  });
   useWatchAlerts({
     aircraft: feed.aircraft,
     watch: personal.watch,
