@@ -233,6 +233,59 @@ describe("useAircraftFeed polling cadence", () => {
     expect(feed).toHaveBeenCalledTimes(2);
   });
 
+  /** What the browser does when the visitor leaves the tab or comes back. */
+  const setHidden = (h: boolean) => {
+    hidden = h;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+
+  it("refreshes at once when a tab that was hidden for a while comes back", async () => {
+    feed.mockImplementation(async () => (record(), ok([plane("aaa111")])));
+    setup({ vp: single() });
+    await tick(0);
+    setHidden(true);
+    // Two seconds after the loop's last look, so its own timer is still five seconds away.
+    await tick(10 * POLL_MS + 2000);
+    expect(calls).toHaveLength(1);
+    setHidden(false);
+    await tick(0);
+    expectGaps([10 * POLL_MS + 2000]);
+    // The normal pace starts again from there.
+    await tick(POLL_MS + 10);
+    expectGaps([10 * POLL_MS + 2000, POLL_MS]);
+  });
+
+  it("keeps the normal pace when the visitor flips between tabs quickly", async () => {
+    feed.mockImplementation(async () => (record(), ok([plane("aaa111")])));
+    setup({ vp: single() });
+    await tick(0);
+    for (let i = 0; i < 10; i++) {
+      setHidden(true);
+      await tick(200);
+      setHidden(false);
+      await tick(200);
+    }
+    expect(calls).toHaveLength(1);
+    await tick(POLL_MS - 4000 + 10);
+    expectGaps([POLL_MS]);
+  });
+
+  it("does not let a tab that comes back cut a backoff short", async () => {
+    feed.mockImplementation(async () => {
+      record();
+      throw new Error("down");
+    });
+    setup({ vp: single() });
+    await tick(0);
+    setHidden(true);
+    await tick(10_000);
+    setHidden(false);
+    await tick(0);
+    expect(calls).toHaveLength(1);
+    await tick(4100);
+    expectGaps([14_000]);
+  });
+
   it("stops polling once unmounted", async () => {
     feed.mockImplementation(async () => ok([plane("aaa111")]));
     const { unmount } = setup({ vp: single() });

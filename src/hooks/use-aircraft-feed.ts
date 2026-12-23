@@ -492,6 +492,8 @@ export function useAircraftFeed(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastStart = 0;
     let pollIndex = 0;
+    /** When the next refresh is due. A hidden tab passes it without a refresh. */
+    let dueAt = 0;
     (async () => {
       while (!cancelled) {
         const vp = vpRef.current;
@@ -532,6 +534,7 @@ export function useAircraftFeed(
           : didRefresh
             ? Math.max(MIN_GAP_MS, poll - elapsed)
             : poll;
+        if (didRefresh) dueAt = performance.now() + delay;
         await new Promise<void>((res) => {
           timer = setTimeout(res, delay);
           wakeRef.current = () => {
@@ -542,8 +545,15 @@ export function useAircraftFeed(
         wakeRef.current = null;
       }
     })();
+    // Browsers slow the timers of a hidden tab down, so a returning visitor would look at old data for a while.
+    // Only when a refresh is overdue: flipping tabs quickly keeps the normal pace, and a backoff still holds.
+    const onVisibility = () => {
+      if (!document.hidden && performance.now() >= dueAt) wakeRef.current?.();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       clearTimeout(timer);
       wakeRef.current?.();
     };
