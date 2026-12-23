@@ -7,6 +7,7 @@ All notable changes to SkyDeck. The format follows [Keep a Changelog](https://ke
 ### Fixed
 
 - AI briefs: the flight and airport Explain with AI buttons are capped at 100 provider calls a day each, over all visitors (cached answers do not count), so their free-text input cannot use up the whole daily AI budget. They answer "This AI feature has reached its daily limit" after that (finding 6 of the 2026-11-25 dev review).
+- ACARS headlines: a headline is shared between visitors per message only when that message went to the AI alone; answers for a larger batch are kept under a key of the exact batch. A crafted message in a batch can no longer plant a headline for a real message that other visitors then see (finding 5 of the 2026-11-25 dev review; costs some extra AI calls).
 - Limit triggers (5 push browsers, 20 push rules, 50 watchlist items) take a per-user advisory lock before counting, so two inserts at the same moment can no longer both pass the limit. New migration `20261220000000_limit_triggers_lock.sql`, not applied to the live project (finding 9 of the 2026-11-25 dev review).
 - Heading text: a negative or over-360 heading is wrapped into 0 to 359 (it used to print as "-10°" or "400°").
 - The map view remembered in this browser is checked field by field before it reaches MapLibre (a wrong type or out-of-range number used to be passed on and could stop the map from loading), and a longitude saved past the date line is wrapped instead of dropped.
