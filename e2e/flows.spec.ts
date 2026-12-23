@@ -817,7 +817,9 @@ test("Look up lists the aircraft over a typed place, with directions, and opens 
   expect(await contrastFailures(page)).toEqual([]);
   expect(await smallTargets(page, page.locator("main"))).toEqual([]);
 
-  // A simulated phone held up towards the north: the sensors answer, and the page says where it points.
+  // A simulated phone held up towards the north: the visitor allows motion access (the headless shell refuses it
+  // otherwise), the sensors answer, and the page says where it points.
+  await page.context().grantPermissions(["accelerometer", "gyroscope", "magnetometer"]);
   await page.getByRole("button", { name: "Point my phone at the sky" }).click();
   await page.evaluate(() => {
     const name =
