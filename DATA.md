@@ -48,6 +48,8 @@ Nothing else about an account is stored yet. The same two lists are also kept in
 
 - **Session replay (Phase 9a):** the positions, flight numbers, registrations, types and squawk codes of the aircraft the page received over about the last 30 minutes, up to 150,000 position reports. It lives in the page's memory, is never written to disk or sent anywhere, and disappears when the page is closed or reloaded.
 
+- **Traffic statistics (Phase 24s):** the hex codes of the aircraft received since the page was opened (at most 50,000) and the largest number at once, in memory only, gone when the page is closed.
+
 - **Look up page (Phase 24q):** the exact location (from the browser or typed) stays in the page. Our server gets it rounded to 0.1 degree (about 6 nm) with the aircraft request. Motion sensor readings and the camera picture, both only after a tap, stay in the page too: the picture is shown on the screen and never recorded, stored or sent.
 
 ## On the server

@@ -49,6 +49,7 @@ The pictures use invented test aircraft (callsigns such as SKD303), not live dat
 - **Trail download and aircraft facts**: download the selected aircraft's trail as CSV or GPX (built in your browser, with a data credit). An "About this aircraft" card shows type, operator, age and emitter category when the data feed has them, and says Unknown when it does not
 - **Phone layout**: a swipeable bottom sheet, 40 px touch targets, safe-area spacing, a landscape layout and a battery saver (aircraft refresh every 15 s instead of 7 s). The zoom buttons, scale and map credit move above an open sheet, and the feed notices sit under the top bar
 - **Accessibility**: every control has a name and a target of at least 24 x 24 px, text contrast is checked in both themes (at rest and on hover), the feed state and search suggestions are announced to screen readers, keyboard focus goes back to where it was when a panel or dialog closes, and motion follows the reduced-motion setting. A pass with a real screen reader has not been done yet
+- **Traffic statistics** (in the Filters popover): live counts of the aircraft the map has loaded by height, kind, type and airline, the busiest airports, the highest, fastest and oldest aircraft, and how many aircraft you have received since you opened the page. It covers the loaded area only, not the world, and keeps no history
 - **Filters**: altitude range, aircraft type, airline, hide ground traffic, emergency squawks only
 - **Emergency alerts** for squawks 7500, 7600 and 7700
 - **Units**: aviation, metric or imperial

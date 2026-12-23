@@ -3,7 +3,15 @@ import { flushSync } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Info, Mountain, Radio, SlidersHorizontal, Box, Telescope } from "lucide-react";
+import {
+  ChartColumn,
+  Info,
+  Mountain,
+  Radio,
+  SlidersHorizontal,
+  Box,
+  Telescope,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -15,6 +23,8 @@ import { FiltersPanel } from "@/components/skydeck/FiltersPanel";
 import { AircraftPanel } from "@/components/skydeck/AircraftPanel";
 import { AirportPanel } from "@/components/skydeck/AirportPanel";
 import { NearbyAirports } from "@/components/skydeck/NearbyAirports";
+import { TrafficStatsDialog } from "@/components/skydeck/TrafficStatsDialog";
+import { newSession, recordTraffic } from "@/lib/traffic-stats";
 import { RadarTimeline } from "@/components/skydeck/RadarTimeline";
 import { WeatherInfoCard, type WeatherItem } from "@/components/skydeck/WeatherInfoCard";
 import { useWeatherLayers } from "@/hooks/use-weather-layers";
@@ -215,6 +225,7 @@ function SkyDeck() {
   const [glideStatus, setGlideStatus] = useState<GlideStatus | undefined>(undefined);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   // Links from the site header (Phase 15d): focus the search box or open the account dialog, then tidy the address.
   useEffect(() => {
@@ -808,6 +819,11 @@ function SkyDeck() {
   }, [alertRules.rules, ruleDraft.conditions]);
   // Session replay (Phase 9a): record every update, play back on request.
   const replay = useReplay(feed.aircraft, feed.fetchedAt);
+  // What this page has received so far, for the traffic statistics. In memory only.
+  const [trafficSession] = useState(newSession);
+  useEffect(() => {
+    if (feed.fetchedAt != null) recordTraffic(trafficSession, feed.aircraft, feed.fetchedAt);
+  }, [feed.aircraft, feed.fetchedAt, trafficSession]);
   // An old link, or an aircraft that landed: say so and let go of it. Not during a replay, which can still show it.
   useLostSelection(selectedHex, selected, !!replay.source, (name) => {
     onSelect(null);
@@ -1111,6 +1127,17 @@ function SkyDeck() {
                 <Radio className="size-4" />
                 ADS-B message inspector
               </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltersOpen(false);
+                  setStatsOpen(true);
+                }}
+                className="mt-2 flex min-h-6 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-primary"
+              >
+                <ChartColumn className="size-4" />
+                Traffic statistics
+              </button>
               {/* The dialog is rendered at page level: a dialog inside the popover would unmount with it. */}
               <button
                 type="button"
@@ -1361,6 +1388,14 @@ function SkyDeck() {
       )}
 
       <CreditsDialog open={creditsOpen} onOpenChange={setCreditsOpen} />
+      <TrafficStatsDialog
+        open={statsOpen}
+        onOpenChange={setStatsOpen}
+        aircraft={feed.aircraft}
+        session={trafficSession}
+        units={units}
+        onSelectAircraft={setSelectedHex}
+      />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <FirstRunGuide
         open={guideOpen}
