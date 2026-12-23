@@ -176,8 +176,8 @@ export interface TrafficSession {
 
 export const newSession = (): TrafficSession => ({ seen: new Set(), peak: 0, peakAt: null });
 
-/** A page left open for weeks must not grow without end. */
-const MAX_SEEN = 50_000;
+/** A page left open for weeks must not grow without end; from here on the dialog says "or more" with a plus. */
+export const MAX_SEEN = 50_000;
 
 export function recordTraffic(s: TrafficSession, aircraft: readonly Aircraft[], now: number): void {
   for (const a of aircraft) if (s.seen.size < MAX_SEEN) s.seen.add(a.hex);
