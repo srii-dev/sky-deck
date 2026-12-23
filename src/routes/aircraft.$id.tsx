@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { ExternalLink, MapPin, Star } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteFooter, SiteHeader } from "@/components/skydeck/SiteChrome";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/aircraft-page";
 import { emptyCollection, loadCollection } from "@/lib/collection";
 import { STORAGE_KEYS } from "@/lib/local-settings";
+import { FOLLOW_POLL_MS } from "@/lib/selected-lookup";
 import { buildShareSearch } from "@/lib/share-link";
 import { pageMeta } from "@/lib/site-meta";
 import { hasStoredSession } from "@/lib/supabase-client";
@@ -53,8 +54,6 @@ export const Route = createFileRoute("/aircraft/$id")({
   component: AircraftPage,
 });
 
-/** Slower than the map: asking for one aircraft by name costs the sources up to three requests each when it is not found. */
-const REFRESH_MS = 20_000;
 const REFRESH_ABSENT_MS = 120_000;
 
 const STATUS_TEXT = {
@@ -83,17 +82,23 @@ function AircraftPage() {
     }
   }, []);
 
+  // Once the hex code is known the page follows the aircraft by it: one request instead of up to three, and it leaves
+  // the allowance for typed searches alone.
+  const heard = useRef<{ name: string; hex: string } | null>(null);
   const q = useQuery({
     queryKey: ["aircraft-page", name],
     queryFn: async () => {
-      const res = await searchAircraft({ data: { q: name } });
+      const hex =
+        "hex" in id ? id.hex : heard.current?.name === name ? heard.current.hex : undefined;
+      const res = await searchAircraft({ data: hex ? { q: hex, follow: true } : { q: name } });
       const aircraft = matchAircraft(id, res.aircraft);
       if (!aircraft && (res.busy || res.error)) throw new Error("busy");
+      if (aircraft) heard.current = { name, hex: aircraft.hex };
       return aircraft;
     },
     // Slower too after a busy or failed answer, so the page does not keep hitting the same limit.
     refetchInterval: (query) =>
-      query.state.data && query.state.status !== "error" ? REFRESH_MS : REFRESH_ABSENT_MS,
+      query.state.data && query.state.status !== "error" ? FOLLOW_POLL_MS : REFRESH_ABSENT_MS,
     retry: false,
   });
   const live = q.data ?? null;
