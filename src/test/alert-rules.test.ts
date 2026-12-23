@@ -280,6 +280,25 @@ describe("plain-English rules", () => {
     expect(km.conditions.area?.radiusNm).toBeCloseTo(54, 0);
   });
 
+  it("keeps the decimal point in numbers and drops the full stop at the end", () => {
+    const alt = (text: string) => parseRuleText(text, resolve).conditions.altMaxFt;
+    const radius = (text: string) => parseRuleText(text, resolve).conditions.area?.radiusNm;
+    expect(alt("below 2.5k")).toBe(2500);
+    expect(alt("below 2.5k.")).toBe(2500);
+    expect(alt("below 5,000.")).toBe(5000);
+    expect(alt("below 2,5k")).toBe(2500);
+    expect(alt("below 10.000 ft")).toBe(10000);
+    expect(radius("within 12.5 nm of JFK.")).toBe(12.5);
+    expect(radius("within 12,5 nm of JFK")).toBe(12.5);
+    expect(radius("within 12.5 miles of JFK")).toBeCloseTo(10.9, 1);
+    // Smaller than the smallest area: said, not turned into 5 nm.
+    for (const text of ["within 0.5 nm of JFK", "within .5 nm of JFK"]) {
+      const p = parseRuleText(text, resolve);
+      expect(p.ok, text).toBe(false);
+      expect(p.errors[0], text).toContain("radius");
+    }
+  });
+
   it("uses a default radius for 'near'", () => {
     const p = parseRuleText("military near JFK", resolve);
     expect(p.conditions.area?.radiusNm).toBe(25);

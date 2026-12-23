@@ -134,9 +134,22 @@ const KIND_WORDS: Record<string, AircraftKind> = {
   drones: "drone",
 };
 
+const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= "0" && ch <= "9";
+
+/** Drop punctuation, but keep a decimal point: "2.5k" is not "25k". A leading ".5" becomes "0.5". */
 function clean(token: string): string {
   let out = "";
-  for (const ch of token) {
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i] ?? "";
+    if (ch === "." && isDigit(token[i + 1]) && (out === "" || isDigit(token[i - 1]))) {
+      out += out === "" ? "0." : ".";
+      continue;
+    }
+    // A decimal comma ("12,5 km"): one or two digits follow, while a thousands comma has three.
+    if (ch === "," && isDigit(token[i - 1]) && /^\d{1,2}(?![\d,])/.test(token.slice(i + 1))) {
+      out += ".";
+      continue;
+    }
     if (
       ch === "." ||
       ch === "," ||
@@ -153,7 +166,7 @@ function clean(token: string): string {
   return out;
 }
 
-/** "5000", "5,000", "5k" or "fl350" in feet; null when it is not a number. */
+/** "5000", "5,000", "5k", "2.5k" or "fl350" in feet; null when it is not a number. */
 export function parseAltitudeFt(token: string): number | null {
   const t = clean(token).toLowerCase();
   if (t.startsWith("fl") && t.length > 2) {
@@ -167,6 +180,8 @@ export function parseAltitudeFt(token: string): number | null {
     body = body.slice(0, -1);
   }
   body = body.split(",").join("");
+  // "10.000 ft" is ten thousand written the European way; nobody gives an altitude to a thousandth of a foot.
+  if (mult === 1 && /^[1-9]\d{0,2}\.\d{3}$/.test(body)) body = body.replace(".", "");
   if (body === "" || !(body[0] && body[0] >= "0" && body[0] <= "9")) return null;
   const n = Number(body);
   return Number.isFinite(n) ? Math.round(n * mult) : null;
