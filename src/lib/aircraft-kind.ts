@@ -59,7 +59,8 @@ const TYPE_RULES: [RegExp, KindInfo][] = [
     /^(GLID|ASK\d|ASW\d|ASG\d|ASH\d|DG\d|LS\d|DUOD|ARCP|NIMB|VENT|DISC)/,
     { kind: "glider", label: "Glider" },
   ],
-  [/^(UAV|Q\d|RQ\d|MQ\d|HRON|TB2)/, { kind: "drone", label: "Drone" }],
+  // TB2 only as the whole code: TB20 and TB21 are Socata light aircraft.
+  [/^(UAV|Q\d|RQ\d|MQ\d|HRON|TB2$)/, { kind: "drone", label: "Drone" }],
   [/^(GND|SERV|TWR|EMER)$/, { kind: "ground", label: "Ground vehicle" }],
   [
     /^(R22|R44|R66|EC\d\d|AS\d\d|H1\d\d|H160|H175|A109|A119|A139|A149|A169|A189|B06|B47G|B212|B407|B412|B429|B430|B505|S76|S92|S61|H60|UH1|UH60|H47|CH47|H64|BK17|MD52|MD60|MD90H|EH10|NH90|PUMA|LYNX|ALO3|GAZL|EXPL|K32|MI8|MI17|MI24|MI26|KMAX|V22)/,

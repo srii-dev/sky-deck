@@ -33,6 +33,11 @@ describe("aircraft category sorting", () => {
     expect(classifyAircraft(null, null).kind).toBe("generic");
     expect(classifyAircraft(null, "ZZZZ").kind).toBe("generic");
   });
+  it("does not mistake a Socata TB20 or TB21 for the TB2 drone", () => {
+    expect(classifyAircraft(null, "TB2").kind).toBe("drone");
+    expect(classifyAircraft(null, "TB20").kind).toBe("light");
+    expect(classifyAircraft(null, "TB21").kind).toBe("light");
+  });
   it("keeps only balloons and helicopters upright without heading", () => {
     expect(keepUprightWithoutHeading("balloon")).toBe(true);
     expect(keepUprightWithoutHeading("helicopter")).toBe(true);
