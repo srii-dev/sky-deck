@@ -418,7 +418,13 @@ export function AcarsFeedPanel({
       if (!todo.length) return;
       nextBatchAt.current = Date.now() + batchGap.current;
       setBriefs((b) => {
-        const next = { ...b };
+        // Only messages still kept (or open in the card): older ones would pile up, and one that failed would keep
+        // the AI notice on screen.
+        const next: Record<number, Brief> = {};
+        for (const m of openedRef.current ? [...messages, openedRef.current] : messages) {
+          const kept = b[m.id];
+          if (kept) next[m.id] = kept;
+        }
         for (const m of todo) next[m.id] = { state: "pending" };
         return next;
       });
