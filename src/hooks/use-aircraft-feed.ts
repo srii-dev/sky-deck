@@ -436,7 +436,13 @@ export function useAircraftFeed(
     for (const c of p.circles) take(c, true);
     if (prefetchRef.current) for (const c of planBuffer(vp, p)) take(c, false);
     for (const t of tiles.values()) t.dirty = false;
-    if (!lists.length) return;
+    // Nothing to show. When every tile in view has failed this counts like a poll whose requests all failed, so the last
+    // good aircraft are cleared on time. Tiles that have not answered yet (a new view) are not a failure.
+    if (
+      !lists.length &&
+      !(streamServingRef.current() && p.circles.every((c) => tiles.get(c.key)?.failed))
+    )
+      return;
     commit(
       finishResult({
         lists,
