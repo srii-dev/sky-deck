@@ -50,20 +50,26 @@ export function greatCirclePoints(a: LatLon, b: LatLon, count: number): LatLon[]
 
 /**
  * Points for a line on the map. A line that crosses the date line is split into two parts so it is not drawn
- * across the whole map. Each part is a list of [lon, lat].
+ * across the whole map; both parts reach the date line, so there is no gap. Each part is a list of [lon, lat].
  */
 export function routeLineParts(a: LatLon, b: LatLon, pointsPerPart = 64): [number, number][][] {
   const pts = greatCirclePoints(a, b, pointsPerPart);
   const parts: [number, number][][] = [];
   let current: [number, number][] = [];
-  let prevLon: number | null = null;
+  let prev: LatLon | null = null;
   for (const p of pts) {
-    if (prevLon != null && Math.abs(p.lon - prevLon) > 180) {
-      if (current.length > 1) parts.push(current);
-      current = [];
+    if (prev && Math.abs(p.lon - prev.lon) > 180) {
+      const edge = prev.lon > 0 ? 180 : -180;
+      // Degrees of longitude from the previous point to this one the short way; 0 when both lie on the date line.
+      const span = p.lon + 2 * edge - prev.lon;
+      const k = span === 0 ? 0 : (edge - prev.lon) / span;
+      const lat = prev.lat + (p.lat - prev.lat) * k;
+      current.push([edge, lat]);
+      parts.push(current);
+      current = [[-edge, lat]];
     }
     current.push([p.lon, p.lat]);
-    prevLon = p.lon;
+    prev = p;
   }
   if (current.length > 1) parts.push(current);
   return parts;

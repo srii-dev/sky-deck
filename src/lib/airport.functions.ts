@@ -16,6 +16,8 @@ import {
 
 // Per Worker instance (shortcut: move to a Durable Object when abuse appears).
 const limiter = createKeyedLimiter({ max: 30, windowMs: 60_000 });
+// The panel asks for the ATIS together with the brief, so the same allowance, counted apart.
+const atisLimiter = createKeyedLimiter({ max: 30, windowMs: 60_000 });
 
 const input = z.object({
   icao: z
@@ -65,6 +67,11 @@ const atisInput = z.object({
 export const getAirportAtis = createServerFn({ method: "GET" })
   .validator((d: unknown) => atisInput.parse(d))
   .handler(async ({ data }): Promise<AirportAtis> => {
+    if (!atisLimiter.allow(visitorKey(getRequestHeader), Date.now()).ok) {
+      setResponseHeader("Cache-Control", "no-store");
+      // null, not []: the panel shows "not available right now" with "Try again", not "no ATIS here".
+      return { icao: data.icao, atis: null, fetchedAt: Date.now() };
+    }
     const res = await loadAirportAtis(data.icao);
     setResponseHeader("Cache-Control", res.atis === null ? "no-store" : "public, max-age=60");
     return res;

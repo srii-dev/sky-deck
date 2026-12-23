@@ -187,6 +187,26 @@ describe("headline cache (sharing rule of review finding 5)", () => {
     });
   };
 
+  it("does not share a headline between messages that differ in any detail the model is shown", async () => {
+    const cache = createMemoryAiCache(3600_000);
+    const generate = counter();
+    const real = msg(1, "ALPHA");
+    const variants: AcarsAiInput[] = [
+      real,
+      { ...real, flight: "BAW9" },
+      { ...real, tail: "N1" },
+      { ...real, label: "Q0" },
+      { ...real, route: "KJFK-EGLL" },
+      { ...real, sourceType: "vdl" },
+    ];
+    for (const m of variants) await describeBriefs({ generate }, cache, [m], () => NOW);
+    expect(generate).toHaveBeenCalledTimes(variants.length);
+    // The same message with the same details is still answered from the cache.
+    const again = await describeBriefs({ generate }, cache, [real], () => NOW);
+    expect(again.briefs).toEqual({ 1: "C1-0" });
+    expect(generate).toHaveBeenCalledTimes(variants.length);
+  });
+
   it("shares a headline per message only when the message went to the model alone", async () => {
     const cache = createMemoryAiCache(3600_000);
     const generate = counter();

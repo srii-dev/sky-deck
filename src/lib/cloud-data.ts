@@ -67,18 +67,34 @@ export async function upsertWatchItems(
   items: readonly WatchItem[],
 ): Promise<boolean> {
   if (items.length === 0) return true;
+  const rows = items.map((w) => ({
+    user_id: userId,
+    kind: w.kind,
+    key: w.key,
+    label: w.label,
+    added_at: new Date(w.addedAt > 0 ? w.addedAt : Date.now()).toISOString(),
+  }));
+  const upsert = (some: typeof rows) =>
+    sb.from("watchlist_items").upsert(some, { onConflict: "user_id,kind,key" });
   try {
-    const { error } = await sb.from("watchlist_items").upsert(
-      items.map((w) => ({
-        user_id: userId,
-        kind: w.kind,
-        key: w.key,
-        label: w.label,
-        added_at: new Date(w.addedAt > 0 ? w.addedAt : Date.now()).toISOString(),
-      })),
-      { onConflict: "user_id,kind,key" },
-    );
-    return !error;
+    const { error } = await upsert(rows);
+    if (error?.code !== "23514") return !error;
+    // The 50-item limit is checked before the database looks for an existing row, so a full account refuses an upsert
+    // of an item it already has. Update those rows, and insert only the ones that are really new.
+    const { data, error: readError } = await sb.from("watchlist_items").select("kind,key");
+    if (readError) return false;
+    const have = new Set((data ?? []).map((r) => `${r.kind}:${r.key}`));
+    const isSaved = (r: (typeof rows)[number]) => have.has(`${r.kind}:${r.key}`);
+    for (const { kind, key, label, added_at } of rows.filter(isSaved)) {
+      const u = await sb
+        .from("watchlist_items")
+        .update({ label, added_at })
+        .eq("kind", kind)
+        .eq("key", key);
+      if (u.error) return false;
+    }
+    const fresh = rows.filter((r) => !isSaved(r));
+    return fresh.length === 0 || !(await upsert(fresh)).error;
   } catch {
     return false;
   }

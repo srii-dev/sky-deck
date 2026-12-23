@@ -42,6 +42,7 @@ import {
 } from "@/components/skydeck/map-config";
 import type { GlideStatus } from "@/components/skydeck/FlightMap";
 import { useAircraftFeed } from "@/hooks/use-aircraft-feed";
+import { useLostSelection } from "@/hooks/use-lost-selection";
 import { useFlagPref } from "@/hooks/use-flag-pref";
 import { useFlag } from "@/hooks/use-flag";
 import { useAfterPaint } from "@/hooks/use-after-paint";
@@ -684,9 +685,11 @@ function SkyDeck() {
     { controlled: airspaceControlledOn, special: airspaceSpecialOn },
     viewport,
   );
+  // Not the aircraft itself: it is new on every update, and each new value redraws every airspace area.
+  const hasSelected = !!selected;
   const routeAirspace = useMemo<RouteAirspaceState>(() => {
     const rt = routeQuery.data;
-    const drawable = routeOn && !!selected && !!rt && isDrawableRoute(rt.origin, rt.destination);
+    const drawable = routeOn && hasSelected && !!rt && isDrawableRoute(rt.origin, rt.destination);
     return {
       route:
         drawable && rt
@@ -705,7 +708,7 @@ function SkyDeck() {
           : null,
       airspace: airspace.areas,
     };
-  }, [routeQuery.data, routeOn, selected, airspace.areas]);
+  }, [routeQuery.data, routeOn, hasSelected, airspace.areas]);
   const airspaceEntry = useMemo(
     () => (airspacePickId ? (airspace.areas?.find((a) => a.id === airspacePickId) ?? null) : null),
     [airspacePickId, airspace.areas],
@@ -805,6 +808,11 @@ function SkyDeck() {
   }, [alertRules.rules, ruleDraft.conditions]);
   // Session replay (Phase 9a): record every update, play back on request.
   const replay = useReplay(feed.aircraft, feed.fetchedAt);
+  // An old link, or an aircraft that landed: say so and let go of it. Not during a replay, which can still show it.
+  useLostSelection(selectedHex, selected, !!replay.source, (name) => {
+    onSelect(null);
+    if (!embed) toast(name + " is not sending a position right now, so it is no longer selected.");
+  });
   useWatchAlerts({
     aircraft: feed.aircraft,
     watch: personal.watch,
@@ -970,7 +978,12 @@ function SkyDeck() {
         </div>
 
         <div className="pointer-events-auto w-full md:max-w-sm">
-          <SearchBox aircraft={allAircraft} onAircraft={pickAircraft} onAirport={openAirport} />
+          <SearchBox
+            aircraft={allAircraft}
+            onAircraft={pickAircraft}
+            onAirport={openAirport}
+            selection={selectedHex ?? airport?.icao ?? null}
+          />
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-2 md:ml-auto">
@@ -1416,7 +1429,7 @@ function SkyDeck() {
         open={acarsOpen}
         onOpenChange={setAcarsOpen}
         aircraft={allAircraft}
-        onSelectAircraft={(hex) => setSelectedHex(hex)}
+        onSelectAircraft={onSelect}
       />
       <CollectionDialog
         open={collectionOpen}
