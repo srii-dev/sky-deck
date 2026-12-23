@@ -7,6 +7,7 @@ import {
   MAX_ALERT_RULES,
   MAX_RULE_NAME,
   RULE_COOLDOWN_MS,
+  RULE_MAX_SEEN_POS_S,
   type AlertRule,
   type RuleAircraft,
   type RuleEvent,
@@ -35,6 +36,12 @@ export const MAX_PUSH_SENDS_PER_USER = 6;
 export const MAX_PUSH_SUBSCRIPTIONS = 5;
 /** How long a push service may hold an alert for a device that is offline: older news is no use. */
 export const PUSH_TTL_S = 15 * 60;
+/**
+ * A feed answer older than this counts as not loaded. The shared feed may answer with a saved copy (up to an hour old
+ * with the provider key), and the copy's age is part of every `seenPos`: near the rules' age limit no aircraft matches
+ * any more, which would look as if all of them had left. A third of that limit leaves room for the reports' own age.
+ */
+export const MAX_PUSH_FEED_AGE_MS = (RULE_MAX_SEEN_POS_S * 1000) / 3;
 /** Extra margin around an area before the circle is snapped, so the snapped centre still covers its edge. */
 const CIRCLE_MARGIN_NM = 3;
 
@@ -176,7 +183,8 @@ export interface PushEvent extends RuleEvent {
 
 /**
  * Run the rules over the loaded circles. A circle that failed to load (absent from `feeds`) keeps its rules'
- * previous matches, so a provider hiccup neither alerts again for every aircraft nor forgets them.
+ * previous matches, so a provider hiccup neither alerts again for every aircraft nor forgets them. A rule whose
+ * circle has not loaded yet has no matches, so its first loaded check only learns.
  */
 export function evaluatePushRules(
   state: RuleState,
@@ -346,8 +354,10 @@ export function restoreCooldowns(saved: unknown): RuleState {
 
 export interface PushCheckDeps {
   loadData(): Promise<{ subs: PushSubscriptionRow[]; rules: PushRuleRow[] }>;
-  /** The shared feed for one circle; an answer with `error` counts as not loaded. */
-  loadFeed(circle: PushCircle): Promise<{ aircraft: Aircraft[]; error?: string | undefined }>;
+  /** The shared feed for one circle; an answer with `error`, or older than MAX_PUSH_FEED_AGE_MS, counts as not loaded. */
+  loadFeed(
+    circle: PushCircle,
+  ): Promise<{ aircraft: Aircraft[]; error?: string | undefined; ageMs?: number | undefined }>;
   /** Encrypt and send one push; returns the push service's HTTP status. */
   send(sub: PushSubscriptionKeys, message: PushMessage): Promise<number>;
   deleteSubscription(userId: string, endpoint: string): Promise<void>;
@@ -357,6 +367,7 @@ export interface PushCheckDeps {
 export interface PushCheckReport {
   rules: number;
   circles: number;
+  /** Circles not judged: the feed gave an error or only a copy too old to use. */
   circlesFailed: number;
   skipped: number;
   events: number;
@@ -399,7 +410,7 @@ export async function runPushCheck(
     plan.circles.map(async (c) => {
       try {
         const r = await deps.loadFeed(c);
-        if (r.error) report.circlesFailed += 1;
+        if (r.error || (r.ageMs ?? 0) > MAX_PUSH_FEED_AGE_MS) report.circlesFailed += 1;
         else feeds.set(c.key, r.aircraft);
       } catch {
         report.circlesFailed += 1;

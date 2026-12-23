@@ -9,6 +9,7 @@ import {
   circleFor,
   evaluatePushRules,
   MAX_PUSH_CIRCLES,
+  MAX_PUSH_FEED_AGE_MS,
   MAX_PUSH_PER_USER,
   MAX_PUSH_SENDS,
   MAX_PUSH_SENDS_PER_USER,
@@ -379,6 +380,40 @@ describe("one check", () => {
       deps({ loadFeed: async () => ({ aircraft: [], error: "busy" }) }).d,
     );
     expect(failed.report.circlesFailed).toBe(1);
+  });
+
+  it("keeps the earlier matches when the feed only has an old copy, so nothing alerts again", async () => {
+    // As the shared feed answers between paced refreshes: no error, the copy's age added to every `seenPos`.
+    const copy = (ageMs: number) =>
+      deps({
+        loadFeed: async () => ({ aircraft: [plane({ seenPos: 1 + ageMs / 1000 })], ageMs }),
+      });
+    let state = (await runPushCheck(newRuleState(), deps({ aircraft: [plane()] }).d)).state;
+    for (const ageMs of [MAX_PUSH_FEED_AGE_MS + 1, 29_500, 40 * 60_000]) {
+      const old = await runPushCheck(state, copy(ageMs).d);
+      expect(old.report).toMatchObject({ circlesFailed: 1, events: 0 });
+      state = old.state;
+    }
+    const fresh = deps({ aircraft: [plane(), plane({ hex: "def456", callsign: "BAW1" })] });
+    const r = await runPushCheck(state, fresh.d);
+    // Only the aircraft that came since the last usable answer, not the one that was there all along.
+    expect(r.report.events).toBe(1);
+    expect(fresh.sent[0]!.message.url).toContain("hex=def456");
+  });
+
+  it("only learns when a circle's first usable answer comes after old copies", async () => {
+    const old = deps({ loadFeed: async () => ({ aircraft: [plane()], ageMs: 60_000 }) });
+    const first = await runPushCheck(newRuleState(), old.d);
+    const r = await runPushCheck(first.state, deps({ aircraft: [plane()] }).d);
+    expect(r.report).toMatchObject({ circlesFailed: 0, events: 0, sent: 0 });
+  });
+
+  it("still uses a slightly aged copy", async () => {
+    const first = await runPushCheck(newRuleState(), deps().d);
+    const aged = deps({
+      loadFeed: async () => ({ aircraft: [plane()], ageMs: MAX_PUSH_FEED_AGE_MS }),
+    });
+    expect((await runPushCheck(first.state, aged.d)).report).toMatchObject({ events: 1, sent: 2 });
   });
 
   it("respects the cooldown when an aircraft leaves and comes back", async () => {
