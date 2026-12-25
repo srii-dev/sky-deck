@@ -1,5 +1,5 @@
 import { snapFeedCircle } from "./adsb-sources";
-import type { Aircraft } from "./aircraft";
+import { EMERGENCY_SQUAWKS, isEmergency, type Aircraft } from "./aircraft";
 import {
   cleanConditions,
   evaluateRules,
@@ -74,7 +74,7 @@ export interface PlannedRule {
   /** user id + ":" + rule id, so rules of different users never share state. */
   rule: AlertRule;
   circleKey: string;
-  /** Quiet hours of the browser that saved the rule: matches are learned, but nothing is sent. */
+  /** Quiet hours of the browser that saved the rule: matches are learned, but only emergency squawks are sent. */
   quiet: QuietWindow | null;
 }
 
@@ -196,7 +196,8 @@ export interface PushEvent extends RuleEvent {
  * Run the rules over the loaded circles. A circle that failed to load (absent from `feeds`) keeps its rules'
  * previous matches, so a provider hiccup neither alerts again for every aircraft nor forgets them. A rule whose
  * circle has not loaded yet has no matches, so its first loaded check only learns.
- * In a rule's quiet hours its matches are learned but raise nothing, so the end of the night sends no burst.
+ * In a rule's quiet hours its matches are learned but raise nothing, so the end of the night sends no burst. An
+ * aircraft with an emergency squawk (7500, 7600, 7700) gets through, and its message says so, day or night.
  */
 export function evaluatePushRules(
   state: RuleState,
@@ -235,16 +236,22 @@ export function evaluatePushRules(
     for (const [id, set] of r.state.matching) matching.set(id, set);
     const byId = new Map(planned.map((p) => [p.rule.id, p]));
     for (const e of r.events) {
+      const a = e.hex ? where.get(e.hex) : undefined;
+      const emergency = a && isEmergency(a.squawk) ? a.squawk : null;
       const quiet = byId.get(e.ruleId)?.quiet;
-      if (quiet && isQuietInZone(quiet, now)) {
+      if (!emergency && quiet && isQuietInZone(quiet, now)) {
         held += 1;
         // Nobody was told, so the aircraft may alert when it comes back after the quiet hours.
         if (e.hex) lastAlert.delete(e.ruleId + ":" + e.hex);
         continue;
       }
-      const a = e.hex ? where.get(e.hex) : undefined;
       events.push({
         ...e,
+        detail: emergency
+          ? [`Squawk ${emergency}, ${EMERGENCY_SQUAWKS[emergency]}`, e.detail]
+              .filter(Boolean)
+              .join(". ")
+          : e.detail,
         userId: byId.get(e.ruleId)?.userId ?? "",
         lat: a ? a.lat : null,
         lon: a ? a.lon : null,

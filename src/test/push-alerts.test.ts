@@ -693,6 +693,33 @@ describe("quiet hours for closed-page alerts", () => {
     expect(back.held).toBe(0);
   });
 
+  it.each([
+    ["7500", "Hijack"],
+    ["7600", "Radio failure"],
+    ["7700", "General emergency"],
+  ])("let an aircraft squawking %s through and say why", (squawk, meaning) => {
+    const plan = planPushCheck([quietRule], [sub("u1")]);
+    const key = plan.circles[0]!.key;
+    const start = evaluatePushRules(newRuleState(), plan, new Map([[key, []]]), night);
+    const feed = new Map([[key, [plane({ hex: "aaaaaa" }), plane({ hex: "bbbbbb", squawk })]]]);
+    const r = evaluatePushRules(start.state, plan, feed, night + 120_000);
+    expect(r.held).toBe(1); // the ordinary one
+    expect(r.events.map((e) => e.hex)).toEqual(["bbbbbb"]);
+    expect(r.events[0]!.detail).toContain(`Squawk ${squawk}, ${meaning}`);
+    // Told once: the next check does not repeat it.
+    expect(evaluatePushRules(r.state, plan, feed, night + 240_000).events).toEqual([]);
+  });
+
+  it("do not lose an emergency among more new matches than one rule may show", () => {
+    const plan = planPushCheck([quietRule], [sub("u1")]);
+    const key = plan.circles[0]!.key;
+    const start = evaluatePushRules(newRuleState(), plan, new Map([[key, []]]), night);
+    const many = Array.from({ length: 12 }, (_, i) => plane({ hex: "a0000" + i.toString(16) }));
+    many.push(plane({ hex: "bbbbbb", squawk: "7700" }));
+    const r = evaluatePushRules(start.state, plan, new Map([[key, many]]), night + 120_000);
+    expect(r.events.map((e) => e.hex)).toEqual(["bbbbbb"]);
+  });
+
   it("ignore a broken window instead of silencing the rule", () => {
     const bad = rule("u1", "r1", { area: JFK, quiet: { from: 0, to: 1439, tz: 5 } });
     expect(planPushCheck([bad], [sub("u1")]).rules[0]!.quiet).toBeNull();

@@ -1,3 +1,4 @@
+import { isEmergency } from "./aircraft";
 import { KIND_LABELS, type AircraftKind } from "./aircraft-kind";
 import { distanceNm } from "./route-geometry";
 
@@ -399,6 +400,8 @@ export function evaluateRules(
       if (prev && !prev.has(a.hex)) fresh.push(a);
     }
     matching.set(rule.id, now_);
+    // Emergencies first, so the limit below never folds one into "N more aircraft" behind ordinary traffic.
+    fresh.sort((a, b) => Number(isEmergency(b.squawk)) - Number(isEmergency(a.squawk)));
     let shown = 0;
     for (const a of fresh) {
       const key = rule.id + ":" + a.hex;

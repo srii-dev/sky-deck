@@ -2,7 +2,7 @@
  * Quiet hours (Phase 24m): a daily window, in the visitor's own local time, in which alert messages wait. The page
  * counts what it held back and says so once when the window ends (use-quiet-hours.ts). For closed-page alerts the
  * window travels with the account's copy of each rule, together with the time zone, and the server's check holds the
- * push back (push-alerts.ts). Pure functions plus a storage layer that never throws.
+ * push back unless the aircraft has an emergency squawk (push-alerts.ts). Pure functions plus a storage layer that never throws.
  */
 
 export const QUIET_KEY = "skydeck:quiet-hours";
